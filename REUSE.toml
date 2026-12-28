@@ -1,7 +1,7 @@
 version = 1
 
 [[annotations]]
-path = ["*.md", "docs/**", "REUSE.toml", ".gitignore", "deny.toml", "resources/aether-browser.svg", "resources/grain.png", "packaging/**/*.yml", "filtering/rust-engine/Cargo.lock"]
+path = ["*.md", "docs/**", "REUSE.toml", ".gitignore", "deny.toml", "resources/aether-browser.svg", "resources/grain.png", "packaging/**/*.yml", "packaging/flatpak/cargo-sources.json", "packaging/macos/aether.icns", "packaging/windows/*.ico", "packaging/windows/*.nsh", "filtering/rust-engine/Cargo.lock"]
 SPDX-FileCopyrightText = "2026 AETHER contributors"
 SPDX-License-Identifier = "Apache-2.0"
 

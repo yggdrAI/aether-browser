@@ -1,0 +1,137 @@
+# SPDX-FileCopyrightText: 2026 AETHER contributors
+# SPDX-License-Identifier: Apache-2.0
+# Builds AETHER for the other systems. A green build is not a tested platform: see docs/PLATFORMS.md.
+name: Platforms
+on:
+  workflow_call:
+  workflow_dispatch:
+  pull_request: { paths: [CMakeLists.txt, "**/CMakeLists.txt", "packaging/**", "app/**", "core/**", .github/workflows/platforms.yml] }
+permissions: { contents: read }
+env: { QT_VERSION: 6.10.2 }
+
+jobs:
+  deb:
+    strategy:
+      fail-fast: false
+      matrix: { image: ["ubuntu:26.04", "debian:testing"] }
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    timeout-minutes: 45
+    steps:
+      - run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends build-essential git ca-certificates cmake ninja-build cargo pkg-config file dpkg-dev libgl-dev libvulkan-dev qt6-base-dev qt6-declarative-dev qt6-shadertools-dev qt6-svg-dev qt6-webengine-dev libsecret-1-dev libssl-dev
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DAETHER_TESTS=OFF
+      - run: cmake --build build
+      - run: cd build && cpack -G DEB
+      - name: Install and start it
+        run: |
+          apt-get install -y ./build/*.deb
+          aether --version
+          ldd /usr/bin/aether | (! grep "not found")
+      - run: echo "NAME=deb-$(echo '${{ matrix.image }}' | tr ':' '-')" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with: { name: "${{ env.NAME }}", path: build/*.deb, retention-days: 7, if-no-files-found: error }
+
+  rpm:
+    runs-on: ubuntu-latest
+    container: fedora:44
+    timeout-minutes: 45
+    steps:
+      - run: dnf install -y git gcc-c++ cmake ninja-build cargo rpm-build pkgconf qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtshadertools-devel qt6-qtsvg-devel qt6-qtwebengine-devel libsecret-devel openssl-devel
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DAETHER_TESTS=OFF
+      - run: cmake --build build
+      - run: cd build && cpack -G RPM
+      - name: Install and start it
+        run: |
+          dnf install -y ./build/*.rpm
+          aether --version
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with: { name: rpm-fedora-44, path: build/*.rpm, retention-days: 7, if-no-files-found: error }
+
+  appimage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build libsecret-1-dev libssl-dev libgl-dev libvulkan-dev libxkbcommon-dev libxcb-cursor0 libxcb-cursor-dev libnss3 libasound2t64 libxkbfile1 libfuse2t64
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with: { version: "${{ env.QT_VERSION }}", modules: "qtwebengine qtwebchannel qtpositioning qtshadertools qtwaylandcompositor", cache: true }
+      - name: Fetch linuxdeploy
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin" && cd "$RUNNER_TEMP/bin"
+          curl -fsSLo linuxdeploy https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-x86_64.AppImage
+          echo "c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d  linuxdeploy" | sha256sum -c
+          curl -fsSLo linuxdeploy-plugin-qt https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/1-alpha-20250213-1/linuxdeploy-plugin-qt-x86_64.AppImage
+          echo "15106be885c1c48a021198e7e1e9a48ce9d02a86dd0a1848f00bdbf3c1c92724  linuxdeploy-plugin-qt" | sha256sum -c
+          chmod +x linuxdeploy* && echo "$PWD" >> "$GITHUB_PATH"
+      - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DAETHER_TESTS=OFF
+      - run: cmake --build build
+      - run: QMAKE=$(command -v qmake) packaging/appimage/build.sh build out
+      - run: out/*.AppImage --version
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with: { name: appimage, path: out/*.AppImage, retention-days: 7, if-no-files-found: error }
+
+  flatpak:
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:kde-6.11
+      options: --privileged
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - run: packaging/flatpak/cargo_sources.py && git diff --exit-code packaging/flatpak
+      - uses: flatpak/flatpak-github-actions/flatpak-builder@79327416609af08178ad73b352877e51450790b3 # v6.8
+        with: { bundle: aether-browser.flatpak, manifest-path: packaging/flatpak/io.github.yggdrai.aether-browser.yml, cache-key: "flatpak-${{ github.sha }}" }
+
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with: { version: "${{ env.QT_VERSION }}", arch: win64_msvc2022_64, modules: "qtwebengine qtwebchannel qtpositioning qtshadertools", cache: true }
+      - name: Build
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DAETHER_TESTS=OFF || exit /b 1
+          cmake --build build || exit /b 1
+          cd build && cpack -G "NSIS;ZIP"
+      - name: Sign, if there is a certificate
+        env: { CERT: "${{ secrets.WINDOWS_CERTIFICATE }}", PASSWORD: "${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}" }
+        if: ${{ env.CERT != '' }}
+        shell: pwsh
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP cert.pfx
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:CERT))
+          $tool = (Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Select-Object -Last 1).FullName
+          & $tool sign /f $pfx /p $env:PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 (Get-ChildItem build\*.exe).FullName
+          Remove-Item $pfx
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with: { name: windows-x64, path: "build/aether-browser-*.exe\nbuild/aether-browser-*.zip", retention-days: 7, if-no-files-found: error }
+
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with: { version: "${{ env.QT_VERSION }}", modules: "qtwebengine qtwebchannel qtpositioning qtshadertools", cache: true }
+      - run: brew install ninja
+      - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DAETHER_TESTS=OFF -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0
+      - run: cmake --build build
+      - run: cmake --install build --prefix "$PWD/stage"
+      - name: Sign, notarise and pack
+        env:
+          CERT: ${{ secrets.MACOS_CERTIFICATE }}
+          CERT_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          IDENTITY: ${{ secrets.MACOS_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: packaging/macos/pack.sh stage/aether.app build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with: { name: macos-arm64, path: build/*.dmg, retention-days: 7, if-no-files-found: error }

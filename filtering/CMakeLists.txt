@@ -6,11 +6,13 @@ find_package(Threads REQUIRED)
 
 set(crate ${CMAKE_CURRENT_SOURCE_DIR}/rust-engine)
 set(target_dir ${CMAKE_CURRENT_BINARY_DIR}/cargo)
-set(library ${target_dir}/release/libaether_filter.a)
+set(library ${target_dir}/release/${CMAKE_STATIC_LIBRARY_PREFIX}aether_filter${CMAKE_STATIC_LIBRARY_SUFFIX})
 
 # Without this the program would contain the home folder of whoever built it.
 if(DEFINED ENV{CARGO_HOME})
     set(cargo_home $ENV{CARGO_HOME})
+elseif(WIN32)
+    set(cargo_home $ENV{USERPROFILE}/.cargo)
 else()
     set(cargo_home $ENV{HOME}/.cargo)
 endif()
@@ -27,11 +29,17 @@ add_custom_command(
     USES_TERMINAL VERBATIM)
 add_custom_target(aether_filter_build DEPENDS ${library})
 
+# What Rust's own library needs from the system.
+if(WIN32)
+    set(system_libs ws2_32 userenv ntdll bcrypt advapi32)
+else()
+    set(system_libs ${CMAKE_DL_LIBS} m)
+endif()
 add_library(aether_filter STATIC IMPORTED GLOBAL)
 set_target_properties(aether_filter PROPERTIES
     IMPORTED_LOCATION ${library}
     INTERFACE_INCLUDE_DIRECTORIES ${crate}/include
-    INTERFACE_LINK_LIBRARIES "Threads::Threads;${CMAKE_DL_LIBS};m")
+    INTERFACE_LINK_LIBRARIES "Threads::Threads;${system_libs}")
 add_dependencies(aether_filter aether_filter_build)
 add_library(aether::filter ALIAS aether_filter)
 

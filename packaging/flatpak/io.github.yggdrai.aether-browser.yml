@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: 2026 AETHER contributors
+# SPDX-License-Identifier: Apache-2.0
+# flatpak-builder --user --install --force-clean build-flatpak packaging/flatpak/io.github.yggdrai.aether-browser.yml
+# The base carries Qt WebEngine with Chromium's sandbox adapted to Flatpak; it stays on.
+id: io.github.yggdrai.aether-browser
+runtime: org.kde.Platform
+runtime-version: '6.11'
+sdk: org.kde.Sdk
+sdk-extensions: [org.freedesktop.Sdk.Extension.rust-stable]
+base: io.qt.qtwebengine.BaseApp
+base-version: '6.11'
+command: aether
+rename-desktop-file: aether-browser.desktop
+rename-icon: aether-browser
+rename-appdata-file: aether-browser.metainfo.xml
+finish-args:
+  - --share=network
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  - --socket=cups
+  - --device=dri
+  - --filesystem=xdg-download
+  - --talk-name=org.freedesktop.secrets
+  - --talk-name=org.freedesktop.Notifications
+  - --talk-name=org.freedesktop.FileManager1
+  - --env=QTWEBENGINEPROCESS_PATH=/app/bin/QtWebEngineProcess
+cleanup-commands: [/app/cleanup-BaseApp.sh]
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+  env: { CARGO_HOME: /run/build/aether/cargo }
+modules:
+  - name: aether
+    buildsystem: cmake-ninja
+    config-opts: [-DCMAKE_BUILD_TYPE=Release, -DAETHER_TESTS=OFF]
+    sources:
+      - { type: dir, path: ../.. , skip: [build, dist, .git] }
+      - cargo-sources.json

@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 name: CI
 on:
+  workflow_call:
   push: { branches: [main] }
   pull_request:
   schedule: [{ cron: "17 4 * * 1" }]   # new advisories appear without a commit
@@ -16,7 +17,7 @@ jobs:
       options: --security-opt seccomp=unconfined --security-opt apparmor=unconfined --cap-add SYS_ADMIN --shm-size 2g
     timeout-minutes: 60
     steps:
-      - run: pacman -Syu --noconfirm --needed base-devel git python openssl cmake ninja rust qt6-base qt6-declarative qt6-webengine qt6-svg qt6-wayland libsecret sqlite xdg-utils hicolor-icon-theme inter-font appstream desktop-file-utils
+      - run: pacman -Syu --noconfirm --needed base-devel git python openssl cmake ninja rust qt6-base qt6-shadertools qt6-declarative qt6-webengine qt6-svg qt6-wayland libsecret sqlite xdg-utils hicolor-icon-theme inter-font appstream desktop-file-utils
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Build, test and package
         run: |

@@ -3,13 +3,13 @@
 # Builds from the working copy this file lies in:  cd packaging/cachyos && makepkg -s
 # Install with:                                    sudo pacman -U aether-browser-*.pkg.tar.zst
 pkgname=aether-browser
-pkgver=0.3.0
+pkgver=0.4.0
 pkgrel=1
 pkgdesc="Privacy-first web browser with built-in filtering, workspaces and sleeping tabs"
 arch=('x86_64')
 license=('Apache-2.0' 'MPL-2.0' 'MIT' 'ISC' 'Unicode-3.0')
 depends=('qt6-base' 'qt6-declarative' 'qt6-webengine' 'qt6-svg' 'qt6-wayland' 'sqlite' 'libsecret' 'openssl' 'hicolor-icon-theme' 'xdg-utils')
-makedepends=('cmake' 'ninja' 'cargo')
+makedepends=('cmake' 'qt6-shadertools' 'ninja' 'cargo')
 checkdepends=('python')
 optdepends=('inter-font: the typeface the interface is designed for'
             'xdg-desktop-portal: file dialogs and screen sharing')

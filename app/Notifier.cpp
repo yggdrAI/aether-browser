@@ -3,9 +3,11 @@
 
 #include "Notifier.h"
 
+#ifdef AETHER_HAS_DBUS
 #include <QDBusConnection>
 #include <QDBusInterface>
 #include <QDBusReply>
+#endif
 #include <QGuiApplication>
 #include <QUrl>
 #include <QVariantMap>
@@ -13,6 +15,7 @@
 
 using namespace Qt::StringLiterals;
 
+#ifdef AETHER_HAS_DBUS
 namespace {
 const QString kService = u"org.freedesktop.Notifications"_s;
 const QString kPath = u"/org/freedesktop/Notifications"_s;
@@ -36,6 +39,12 @@ uint Notifier::send(const QString &title, const QString &text, bool clickable)
                                              clickable ? QStringList{u"default"_s, tr("Open")} : QStringList(), hints, -1);
     return id.isValid() ? id.value() : 0;
 }
+#else
+// Not connected to the notification centres of Windows and macOS yet. Sites are
+// told that their notification was closed.
+Notifier::Notifier(QObject *parent) : QObject(parent) {}
+uint Notifier::send(const QString &, const QString &, bool) { return 0; }
+#endif
 
 void Notifier::show(const QString &title, const QString &text) { send(title, text, false); }
 

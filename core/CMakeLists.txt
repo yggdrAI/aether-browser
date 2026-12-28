@@ -34,6 +34,7 @@ target_link_libraries(aether_core
     PRIVATE Qt6::Concurrent aether::filter)
 if(TARGET Qt6::DBus)
     target_link_libraries(aether_core PRIVATE Qt6::DBus)
+    target_compile_definitions(aether_core PRIVATE AETHER_HAS_DBUS)
 endif()
 
 # Passwords and keys go to the desktop's own secret store. Without the library

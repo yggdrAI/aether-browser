@@ -6,8 +6,12 @@
 #include "../storage/Database.h"
 #include "../storage/Settings.h"
 
+#ifdef AETHER_HAS_DBUS
 #include <QDBusConnection>
 #include <QDBusMessage>
+#else
+#include <QProcess>
+#endif
 #include "platform/Graphics.h"
 #include <QDir>
 #include <QFile>
@@ -311,10 +315,22 @@ void Downloads::showInFolder(int id) const
         return;
     const QString path = m_items[row].diskPath();
     // Ask the file manager to select the file; open the folder if it cannot.
+    bool shown = false;
+#if defined(AETHER_HAS_DBUS)
     QDBusMessage call = QDBusMessage::createMethodCall(u"org.freedesktop.FileManager1"_s, u"/org/freedesktop/FileManager1"_s,
                                                        u"org.freedesktop.FileManager1"_s, u"ShowItems"_s);
     call << QStringList{QUrl::fromLocalFile(path).toString()} << QString();
-    if (!QFile::exists(path) || QDBusConnection::sessionBus().call(call, QDBus::Block, 1500).type() != QDBusMessage::ReplyMessage)
+    shown = QFile::exists(path) && QDBusConnection::sessionBus().call(call, QDBus::Block, 1500).type() == QDBusMessage::ReplyMessage;
+#elif defined(Q_OS_WIN)
+    // Explorer wants the quotes around the path only, so Qt must not add its own.
+    QProcess explorer;
+    explorer.setProgram(u"explorer.exe"_s);
+    explorer.setNativeArguments(u"/select,\""_s + QDir::toNativeSeparators(path) + u'"');
+    shown = QFile::exists(path) && explorer.startDetached();
+#elif defined(Q_OS_MACOS)
+    shown = QFile::exists(path) && QProcess::startDetached(u"/usr/bin/open"_s, {u"-R"_s, path});
+#endif
+    if (!shown)
         Graphics::openExternally(QUrl::fromLocalFile(QFileInfo(path).path()));
 }
 

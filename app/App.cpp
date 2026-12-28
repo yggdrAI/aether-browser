@@ -31,6 +31,7 @@
 #include "platform/Vault.h"
 #include "browser/Assistant.h"
 #include "browser/Importer.h"
+#include <QDesktopServices>
 #include <QDir>
 #include <QFile>
 #include <QGuiApplication>
@@ -237,6 +238,7 @@ void App::trace(const char *what) const
     static const bool on = qEnvironmentVariableIsSet("AETHER_TRACE");
     if (!on)
         return;
+#ifdef Q_OS_LINUX
     QFile stat(u"/proc/self/stat"_s), uptime(u"/proc/uptime"_s);
     if (!stat.open(QIODevice::ReadOnly) || !uptime.open(QIODevice::ReadOnly))
         return;
@@ -244,6 +246,9 @@ void App::trace(const char *what) const
     const double started = s.sliced(s.lastIndexOf(')') + 2).split(' ').value(19).toDouble() / 100.0;
     const double now = uptime.readAll().split(' ').value(0).toDouble();
     fprintf(stderr, "AETHER_TRACE %s %.0f\n", what, (now - started) * 1000);
+#else
+    Q_UNUSED(what)
+#endif
 }
 
 bool App::start(const LaunchRequest &request)
@@ -549,10 +554,15 @@ void App::copyText(const QString &text) const { QGuiApplication::clipboard()->se
 
 QString App::handlerFor(const QUrl &url) const
 {
+#ifndef Q_OS_LINUX
+    Q_UNUSED(url)
+    return tr("another program"); // which one, the system decides
+#else
     QProcess p;
     p.start(u"xdg-mime"_s, {u"query"_s, u"default"_s, u"x-scheme-handler/"_s + url.scheme()});
     p.waitForFinished(1500);
     return QString::fromUtf8(p.readAllStandardOutput()).trimmed().remove(u".desktop"_s);
+#endif
 }
 
 void App::openExternally(const QUrl &url) const
@@ -566,8 +576,15 @@ bool App::isDefaultBrowser() const { return handlerFor(QUrl(u"https://x"_s)) == 
 
 void App::makeDefaultBrowser() const
 {
+#if defined(Q_OS_WIN)
+    // Only the user can change this there; the installer has registered AETHER.
+    QDesktopServices::openUrl(QUrl(u"ms-settings:defaultapps"_s));
+#elif defined(Q_OS_MACOS)
+    QDesktopServices::openUrl(QUrl(u"x-apple.systempreferences:com.apple.Desktop-Settings.extension"_s));
+#else
     QProcess::startDetached(u"xdg-settings"_s,
                             {u"set"_s, u"default-web-browser"_s, QGuiApplication::desktopFileName() + u".desktop"});
+#endif
 }
 
 static QImage cut(const QVariant &image, const QRectF &area)

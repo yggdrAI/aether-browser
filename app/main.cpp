@@ -9,6 +9,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFileOpenEvent>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QProcess>
@@ -22,8 +23,10 @@
 #include <csignal>
 #include <cstdio>
 #include <cstring>
+#ifdef Q_OS_UNIX
 #include <fcntl.h>
 #include <unistd.h>
+#endif
 
 using namespace Qt::StringLiterals;
 
@@ -51,6 +54,7 @@ private:
     int m_failed = 0;
 };
 
+#ifdef Q_OS_UNIX
 // Logging out and Ctrl+C end the browser like closing it does, so that the
 // session is saved and does not count as a crash.
 int s_signalPipe[2] = {-1, -1};
@@ -59,7 +63,27 @@ void onSignal(int)
     const char one = 1;
     [[maybe_unused]] const auto n = write(s_signalPipe[1], &one, 1);
 }
+#endif
 }
+
+// macOS hands over addresses as events instead of arguments.
+class Opener : public QObject
+{
+public:
+    explicit Opener(App *app) : m_app(app) {}
+    bool eventFilter(QObject *o, QEvent *e) override
+    {
+        if (e->type() != QEvent::FileOpen)
+            return QObject::eventFilter(o, e);
+        LaunchRequest request;
+        request.urls = {static_cast<QFileOpenEvent *>(e)->url().toString()};
+        m_app->handle(request);
+        return true;
+    }
+
+private:
+    App *m_app;
+};
 
 int main(int argc, char *argv[])
 {
@@ -73,12 +97,15 @@ int main(int argc, char *argv[])
     QCoreApplication::setApplicationName(u"aether"_s);
     QCoreApplication::setApplicationVersion(QStringLiteral(AETHER_VERSION));
     QGuiApplication::setApplicationDisplayName(u"AETHER"_s);
-    QGuiApplication::setDesktopFileName(u"aether-browser"_s);
+    // Flatpak gives the desktop file the name of the application there.
+    QGuiApplication::setDesktopFileName(qEnvironmentVariable("FLATPAK_ID", u"aether-browser"_s));
 
+#ifdef Q_OS_UNIX
     if (geteuid() == 0) {
         std::fputs("AETHER does not run as root: Chromium's sandbox would not work.\n", stderr);
         return 1;
     }
+#endif
 
     const QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     bool safeGraphics = !App::launchOption(u"hardwareAcceleration"_s);
@@ -140,12 +167,18 @@ int main(int argc, char *argv[])
     int code = 1;
     {
         App browser(safeGraphics);
+        Opener opener(&browser);
+        app.installEventFilter(&opener);
         QObject::connect(instance, &SingleInstance::received, &browser,
                          [&browser](const QByteArray &m) { browser.handle(LaunchRequest::fromJson(m)); });
         QObject::connect(&app, &QGuiApplication::commitDataRequest, &browser, [&browser] { browser.quit(); });
-        QSocketNotifier *quitting = nullptr;
-        if (pipe2(s_signalPipe, O_CLOEXEC | O_NONBLOCK) == 0) {
-            quitting = new QSocketNotifier(s_signalPipe[0], QSocketNotifier::Read, &app);
+#ifdef Q_OS_UNIX
+        if (pipe(s_signalPipe) == 0) {
+            for (const int end : s_signalPipe) {
+                fcntl(end, F_SETFD, FD_CLOEXEC);
+                fcntl(end, F_SETFL, O_NONBLOCK);
+            }
+            auto *quitting = new QSocketNotifier(s_signalPipe[0], QSocketNotifier::Read, &app);
             QObject::connect(quitting, &QSocketNotifier::activated, &browser, [&browser, quitting] {
                 quitting->setEnabled(false);
                 browser.quit();
@@ -153,6 +186,7 @@ int main(int argc, char *argv[])
             for (const int s : {SIGTERM, SIGINT, SIGHUP})
                 std::signal(s, onSignal);
         }
+#endif
         if (browser.start(request)) {
             QTimer::singleShot(15000, &app, [&guard] { guard.healthy(); });
             code = app.exec();
