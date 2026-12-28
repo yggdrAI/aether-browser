@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 AETHER contributors -->
+<!-- SPDX-License-Identifier: MIT -->
+<component type="desktop-application">
+  <id>aether-browser</id>
+  <metadata_license>MIT</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <name>AETHER</name>
+  <summary>Web browser with built-in filtering, workspaces and sleeping tabs</summary>
+  <description>
+    <p>AETHER shows the web with the Chromium engine and puts blocking, script control and memory use in your hands.</p>
+    <ul>
+      <li>Blocks ads, trackers and dangerous sites with lists you choose</li>
+      <li>Workspaces, tab groups, split view and saved sessions</li>
+      <li>Passwords in the secret store of your desktop, no telemetry</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">aether-browser.desktop</launchable>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.3.0" date="2026-12-29" type="development"/>
+  </releases>
+</component>

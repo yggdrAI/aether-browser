@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: 2026 AETHER contributors
+# SPDX-License-Identifier: Apache-2.0
+[package]
+name = "aether-filter"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "C ABI around Brave's adblock engine for AETHER Browser"
+publish = false
+
+[lib]
+name = "aether_filter"
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+# "single-thread" is left out on purpose: engines are compiled on a worker
+# thread and then handed to the UI thread, so they have to be Send.
+adblock = { version = "0.14", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling"] }
+serde_json = "1"
+base64 = "0.22"
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+panic = "unwind"
+strip = "debuginfo"

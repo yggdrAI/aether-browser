@@ -1,0 +1,44 @@
+# SPDX-FileCopyrightText: 2026 AETHER contributors
+# SPDX-License-Identifier: Apache-2.0
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request:
+  schedule: [{ cron: "17 4 * * 1" }]   # new advisories appear without a commit
+permissions: { contents: read }
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:latest           # has the Qt version AETHER needs
+      # The tests run Chromium with its sandbox on, which needs name spaces.
+      options: --security-opt seccomp=unconfined --security-opt apparmor=unconfined --cap-add SYS_ADMIN --shm-size 2g
+    timeout-minutes: 60
+    steps:
+      - run: pacman -Syu --noconfirm --needed base-devel git python openssl cmake ninja rust qt6-base qt6-declarative qt6-webengine qt6-svg qt6-wayland libsecret sqlite xdg-utils hicolor-icon-theme inter-font appstream desktop-file-utils
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Build, test and package
+        run: |
+          useradd -m builder && chown -R builder .
+          cd packaging/cachyos && su builder -c "makepkg --noconfirm"
+      - name: Check the package
+        run: |
+          appstreamcli validate --no-net packaging/aether-browser.metainfo.xml || true
+          desktop-file-validate packaging/aether-browser.desktop
+          bsdtar -xOf packaging/cachyos/*.pkg.tar.zst usr/bin/aether > /tmp/aether
+          ! strings /tmp/aether | grep -E "/home/|/__w/"
+          bsdtar -tf packaging/cachyos/*.pkg.tar.zst | grep -q licenses/aether-browser/THIRD_PARTY_NOTICES.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with: { name: unsigned-package, path: packaging/cachyos/*.pkg.tar.zst, retention-days: 7 }
+
+  licences-and-advisories:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - run: pacman -Syu --noconfirm --needed git rust cargo-audit reuse python
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - run: git config --global --add safe.directory "$PWD"
+      - run: scripts/compliance.py --check
+      - run: reuse lint
+      - run: cd filtering/rust-engine && cargo audit --deny warnings

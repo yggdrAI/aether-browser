@@ -1,0 +1,41 @@
+# SPDX-FileCopyrightText: 2026 AETHER contributors
+# SPDX-License-Identifier: Apache-2.0
+find_package(Qt6 6.10 REQUIRED COMPONENTS Test)
+
+function(aether_test name source)
+    qt_add_executable(${name} ${source})
+    target_link_libraries(${name} PRIVATE Qt6::Test ${ARGN})
+    add_test(NAME ${name} COMMAND ${name})
+    set_tests_properties(${name} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 180)
+endfunction()
+
+aether_test(tst_storage unit/tst_storage.cpp aether_core)
+aether_test(tst_browser unit/tst_browser.cpp aether_core)
+aether_test(tst_shield unit/tst_shield.cpp aether_core)
+aether_test(tst_performance unit/tst_performance.cpp aether_core)
+aether_test(tst_updates unit/tst_updates.cpp aether_core)
+target_compile_definitions(tst_updates PRIVATE RELEASE_SCRIPT="${PROJECT_SOURCE_DIR}/scripts/release.py")
+find_program(PYTHON3 python3)
+if(PYTHON3)
+    add_test(NAME licences COMMAND ${PYTHON3} ${PROJECT_SOURCE_DIR}/scripts/compliance.py --check)
+endif()
+# The whole browser against a local web server, in groups that can run at the same time.
+# AETHER_SHOTS=dir keeps screenshots.
+qt_add_executable(tst_app integration/tst_app.cpp integration/TestPages.h integration/WebServer.h)
+target_link_libraries(tst_app PRIVATE aether_app aether_uiplugin Qt6::Test Qt6::QuickControls2)
+function(app_test name)
+    add_test(NAME app-${name} COMMAND tst_app ${ARGN} lastTabAndNoWarnings)
+    set_tests_properties(app-${name} PROPERTIES TIMEOUT 120 ENVIRONMENT QT_QPA_PLATFORM=offscreen)
+endfunction()
+app_test(shield startsWithDashboard typesAnAddressAndRenders shieldWorksOnTheNetwork sitePanelControlsScripts thirdPartyCookies)
+app_test(browsing clicksBackAndShortcuts findInPageAndZoom popupsAndRedirects permissionsAsk dialogs)
+app_test(data unsafeDownloads failuresAreExplained sleepingTabs privateWindowsLeaveNothing workspacesSeparateTabs)
+app_test(pages everyPageOpens)
+app_test(keys recordsAShortcut)
+app_test(history historyOutlivesTheView savedSessions survivesLateAnswers)
+app_test(split splitGroupsAndPalette readerView)
+app_test(private addsAnExtension savesAndFillsLogins fillsInDetails assistantAnswers)
+app_test(protection pagesAreProtected dnsStepsBack)
+
+add_executable(filter_bench EXCLUDE_FROM_ALL bench/filter_bench.cpp)
+target_link_libraries(filter_bench PRIVATE aether_core)

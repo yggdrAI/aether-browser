@@ -1,0 +1,16 @@
+version = 1
+
+[[annotations]]
+path = ["*.md", "docs/**", "REUSE.toml", ".gitignore", "deny.toml", "resources/aether-browser.svg", "filtering/rust-engine/Cargo.lock"]
+SPDX-FileCopyrightText = "2026 AETHER contributors"
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = ["resources/icons/**", "resources/LUCIDE-LICENSE"]
+SPDX-FileCopyrightText = "2026 Lucide Icons and Contributors; 2013-2026 Cole Bemis (Feather)"
+SPDX-License-Identifier = "ISC"
+
+[[annotations]]
+path = "third_party/readability/**"
+SPDX-FileCopyrightText = "2010 Arc90 Inc; Mozilla"
+SPDX-License-Identifier = "Apache-2.0"

@@ -1,0 +1,10 @@
+/build*/
+/filtering/rust-engine/target/
+/packaging/cachyos/src/
+/packaging/cachyos/pkg/
+*.pkg.tar.zst
+*.AppImage
+.cache/
+compile_commands.json
+*.user
+/dist/

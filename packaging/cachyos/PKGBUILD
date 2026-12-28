@@ -1,0 +1,37 @@
+# SPDX-FileCopyrightText: 2026 AETHER contributors
+# SPDX-License-Identifier: Apache-2.0
+# Builds from the working copy this file lies in:  cd packaging/cachyos && makepkg -s
+# Install with:                                    sudo pacman -U aether-browser-*.pkg.tar.zst
+pkgname=aether-browser
+pkgver=0.3.0
+pkgrel=1
+pkgdesc="Privacy-first web browser with built-in filtering, workspaces and sleeping tabs"
+arch=('x86_64')
+license=('Apache-2.0' 'MPL-2.0' 'MIT' 'ISC' 'Unicode-3.0')
+depends=('qt6-base' 'qt6-declarative' 'qt6-webengine' 'qt6-svg' 'qt6-wayland' 'sqlite' 'libsecret' 'openssl' 'hicolor-icon-theme' 'xdg-utils')
+makedepends=('cmake' 'ninja' 'cargo')
+checkdepends=('python')
+optdepends=('inter-font: the typeface the interface is designed for'
+            'xdg-desktop-portal: file dialogs and screen sharing')
+options=('!lto' '!debug')
+
+_root="$startdir/../.."
+
+prepare() {
+  cd "$_root/filtering/rust-engine"
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cmake -S "$_root" -B "$srcdir/build" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+  cmake --build "$srcdir/build"
+}
+
+check() {
+  ctest --test-dir "$srcdir/build" --output-on-failure -j4
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install "$srcdir/build"
+}
