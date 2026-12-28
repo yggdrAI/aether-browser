@@ -18,6 +18,7 @@ inline void addTestPages(WebServer &server)
     server.pages[u"/lib.js"_s] = {"window.lib=1", "text/javascript"};
     server.pages[u"/ad.js"_s] = {"window.ad=1", "text/javascript"};
     server.pages[u"/cookie"_s] = {"<title>Cookie</title>c", "text/html", "Set-Cookie: seen=1; Path=/\r\n"};
+    server.pages[u"/tall"_s] = {"<title>Tall</title><body style='margin:0'><div style='height:2000px;background:#f00'></div><div style='height:1000px;background:#00f'></div>"};
     server.pages[u"/two"_s] = {"<title>Two</title><a id=a href='/three' style='position:absolute;left:0;top:0;width:200px;height:60px;background:red'>go</a>"};
     server.pages[u"/tonews"_s] = {"<title>To news</title><a href='http://news.test:PORT/' style='position:absolute;left:0;top:0;width:200px;height:60px;background:red'>go</a>"};
     server.pages[u"/three"_s] = {"<title>Three</title>3"};

@@ -41,11 +41,19 @@ Rectangle {
     }
     Timer { id: dim; interval: 2600; onTriggered: Theme.wanted = "" }
     Connections { target: Theme; function onWantedChanged() { Qt.callLater(page.reveal); } }
+    readonly property var groups: [{ name: qsTr("Look and use"), ids: ["appearance", "general", "search", "workspaces", "sessions", "shortcuts"] }, { name: qsTr("Privacy and security"), ids: ["privacy", "shield", "scripts", "passwords"] },
+        { name: qsTr("System"), ids: ["performance", "downloads", "extensions", "assistant", "advanced", "about"] }]
+    readonly property bool narrow: width < 720
     color: Theme.page
+    Glow { x: (parent.width - width) / 2; y: -height * 0.62; width: Math.max(900, parent.width * 0.9); height: 620; opacity: 0.55 }
+    Image { anchors.fill: parent; visible: !Theme.strong; source: "qrc:/grain.png"; fillMode: Image.Tile; opacity: Theme.dark ? 0.4 : 0.25 }
 
+    Flickable {
+        id: navArea
+        x: 20; width: page.narrow ? 170 : 220; height: parent.height; contentHeight: nav.height + 60; clip: true; boundsBehavior: Flickable.StopAtBounds
     Column {
         id: nav
-        x: 20; y: 34; width: 210; spacing: 2
+        y: 40; width: parent.width; spacing: 1
         AText { x: 12; text: page.title; font.pixelSize: Theme.heading; font.weight: Font.DemiBold; bottomPadding: 14 }
         AField { id: search; width: parent.width; iconName: "search"; placeholderText: qsTr("Search settings"); onAccepted: if (page.hits.length) page.win.showSetting(page.hits[0].file, page.hits[0].label) }
         Item { width: 1; height: 6 }
@@ -55,31 +63,45 @@ Rectangle {
         }
         AText { visible: search.text !== "" && !page.hits.length; x: 12; text: qsTr("Nothing found"); color: Theme.textFaint }
         Repeater {
-            model: search.text ? [] : page.parts
-            AbstractButton {
-                id: item
+            model: search.text ? [] : page.groups
+            Column {
+                id: group
                 required property var modelData
-                readonly property bool active: page.current.id === modelData.id
-                width: nav.width; height: 36; hoverEnabled: true
-                Accessible.name: modelData.name
-                HoverHandler { cursorShape: Qt.PointingHandCursor }
-                onClicked: page.win.tabs.set(page.tab.tabId, "url", "aether://settings/" + modelData.id)
-                background: Rectangle { radius: Theme.radius; color: item.active ? Theme.accentSoft : item.hovered ? Theme.hover : "transparent"; Behavior on color { ColorAnimation { duration: Theme.fast } } AFocusRing { target: item } }
-                contentItem: Item {
-                    AIcon { x: 12; anchors.verticalCenter: parent.verticalCenter; name: item.modelData.icon; size: 16; color: item.active ? Theme.accentText : Theme.textMuted }
-                    AText { x: 40; height: parent.height; text: item.modelData.name; color: item.active ? Theme.text : Theme.textMuted; font.weight: item.active ? Font.Medium : Font.Normal }
+                width: nav.width; spacing: 1
+                SectionLabel { x: 12; height: 38; topPadding: 10; text: group.modelData.name }
+                Repeater {
+                    model: page.parts.filter(p => group.modelData.ids.includes(p.id)).sort((a, b) => group.modelData.ids.indexOf(a.id) - group.modelData.ids.indexOf(b.id))
+                    AbstractButton {
+                        id: item
+                        required property var modelData
+                        readonly property bool active: page.current.id === modelData.id
+                        width: nav.width; height: 36; hoverEnabled: true
+                        Accessible.name: modelData.name
+                        HoverHandler { cursorShape: Qt.PointingHandCursor }
+                        onClicked: page.win.tabs.set(page.tab.tabId, "url", "aether://settings/" + modelData.id)
+                        background: Rectangle {
+                            radius: Theme.radius; color: !item.active && item.hovered ? Theme.hover : "transparent"; Behavior on color { ColorAnimation { duration: Theme.fast } }
+                            AGlass { visible: item.active; anchors.fill: parent; radius: parent.radius; hovered: true }
+                            AFocusRing { target: item }
+                        }
+                        contentItem: Item {
+                            AIcon { x: 12; anchors.verticalCenter: parent.verticalCenter; name: item.modelData.icon; size: 16; color: item.active ? Theme.accentText : Theme.textMuted }
+                            AText { x: 40; width: parent.width - 46; height: parent.height; text: item.modelData.name; color: item.active ? Theme.text : Theme.textMuted; font.weight: item.active ? Font.Medium : Font.Normal }
+                        }
+                    }
                 }
             }
         }
     }
+    }
     Flickable {
         id: flick
         clip: true
-        anchors { left: nav.right; leftMargin: 24; right: parent.right; top: parent.top; bottom: parent.bottom }
+        anchors { left: navArea.right; leftMargin: page.narrow ? 14 : 36; right: parent.right; top: parent.top; bottom: parent.bottom }
         contentHeight: loader.y + loader.height + 40
         boundsBehavior: Flickable.StopAtBounds
-        ScrollBar.vertical: ScrollBar {}
-        AText { x: 4; y: 42; text: page.current.name; font.pixelSize: Theme.title; font.weight: Font.DemiBold }
-        Loader { id: loader; y: 80; width: Math.min(760, parent.width - 24); source: "../settings/" + page.current.file + ".qml"; onLoaded: { item.win = Qt.binding(() => page.win); Qt.callLater(page.reveal); } }
+        ScrollBar.vertical: AScrollBar {}
+        AText { x: 2; y: 40; text: page.current.name; font.pixelSize: Theme.heading; font.weight: Font.DemiBold; font.letterSpacing: -0.6 }
+        Loader { id: loader; y: 96; width: Math.min(800, parent.width - 28); source: "../settings/" + page.current.file + ".qml"; onLoaded: { item.win = Qt.binding(() => page.win); Qt.callLater(page.reveal); } }
     }
 }

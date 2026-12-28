@@ -13,6 +13,11 @@ SettingsSection {
     readonly property string profileName: win?.profileName ?? "default"
     readonly property var manager: Profiles.get(profileName)?.extensionManager ?? null
     property int revision: 0
+    property var installed: []
+    // Not those built into the engine. The engine does not tell when the list changes, so it is read again.
+    function list() { installed = (manager?.extensions ?? []).filter(e => e.isInstalled); }
+    onRevisionChanged: list()
+    onManagerChanged: list()
     function install(file) {
         const source = App.extensionSource(file);
         if (!source) { win.toast(qsTr("That is not an extension AETHER can read"), "warning"); return; }
@@ -21,7 +26,7 @@ SettingsSection {
     ACard {
         width: parent.width; title: qsTr("Extensions"); note: qsTr("For the profile “%1”. The engine supports only a part of what extensions can do in Chrome: page scripts and pop-ups mostly work, many others do not. There is no store and no automatic update.").arg(section.profileName)
         Repeater {
-            model: section.revision, (section.manager?.extensions ?? []).filter(e => e.isInstalled) // not those built into the engine
+            model: section.installed
             ASettingRow {
                 id: row
                 required property var modelData

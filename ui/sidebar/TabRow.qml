@@ -30,22 +30,24 @@ Item {
     readonly property string name: title || (internal ? qsTr("New tab") : Theme.bareHost(url)) || qsTr("New tab")
     property ListView list: ListView.view
 
-    width: strip ? (folded ? 0 : stripWidth) : list?.width ?? 0; height: folded ? 0 : strip ? 34 : 36
-    visible: !folded
+    // In the sidebar a pinned tab is a tile above the list; it keeps its place here.
+    readonly property bool tucked: pinned && !strip
+    width: strip ? (folded ? 0 : pinned ? 44 : stripWidth) : list?.width ?? 0; height: folded || tucked ? 0 : strip ? 36 : 38
+    visible: !folded && !tucked
     z: drag.active ? 2 : 0
 
     Rectangle {
         id: tile
         width: row.width - (row.strip ? 4 : 0); height: row.height - (row.strip ? 0 : 2)
         radius: Theme.radius
-        color: row.current ? (Theme.dark ? Qt.alpha("#ffffff", 0.10) : Qt.alpha("#ffffff", 0.85)) : hover.hovered || drag.active ? Theme.hover : "transparent"
-        border.color: row.current ? Theme.line : "transparent"
+        color: row.current ? "transparent" : hover.hovered || drag.active ? Theme.hover : "transparent"
+        AGlass { anchors.fill: parent; radius: parent.radius; hovered: true; visible: row.current; border.color: Theme.lineStrong }
         Behavior on color { ColorAnimation { duration: Theme.fast } }
-        Behavior on x { enabled: !drag.active; NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
-        Behavior on y { enabled: !drag.active; NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
+        Behavior on x { enabled: !drag.active; NumberAnimation { duration: Theme.normal; easing.type: Theme.ease } }
+        Behavior on y { enabled: !drag.active; NumberAnimation { duration: Theme.normal; easing.type: Theme.ease } }
         scale: drag.active ? 1.02 : 1
         Rectangle {
-            visible: row.current || row.group !== ""
+            visible: row.group !== "" && !row.current || row.current && row.strip
             width: row.strip ? 20 : 3; height: row.strip ? 2 : 16; radius: 2
             x: row.strip ? (parent.width - width) / 2 : 0; y: row.strip ? parent.height - height : (parent.height - height) / 2
             gradient: Gradient { GradientStop { position: 0; color: row.current ? Theme.accent : Theme.hostColor(row.group) } GradientStop { position: 1; color: row.current ? Theme.accentCool : Theme.hostColor(row.group) } }
@@ -53,12 +55,12 @@ Item {
         Item {
             id: mark
             width: 18; height: 18
-            x: row.compact ? (tile.width - width) / 2 : 11; anchors.verticalCenter: parent.verticalCenter
+            x: row.compact || row.strip && row.pinned ? (tile.width - width) / 2 : 11; anchors.verticalCenter: parent.verticalCenter
             opacity: row.asleep && !row.current ? 0.5 : 1
             SiteBadge { anchors.fill: parent; visible: !row.internal && !row.loading; icon: row.icon; host: Theme.bareHost(row.url) }
             AIcon {
                 anchors.centerIn: parent; visible: row.internal; size: 16; color: row.current ? Theme.accentText : Theme.textMuted
-                name: ({ history: "history", bookmarks: "bookmark", downloads: "download", shield: "shield", performance: "gauge", settings: "settings" })[String(row.url).replace(/^aether:\/*/, "").replace(/[/?#].*$/, "")] ?? "layout-grid"
+                name: ({ history: "history", bookmarks: "bookmark", downloads: "download", reading: "book-open", shield: "shield", performance: "gauge", settings: "settings" })[String(row.url).replace(/^aether:\/*/, "").replace(/[/?#].*$/, "")] ?? "layout-grid"
             }
             Rectangle {
                 id: spinner
@@ -69,15 +71,15 @@ Item {
             }
         }
         AText {
-            visible: !row.compact
+            visible: !row.compact && !(row.strip && row.pinned)
             anchors { left: mark.right; leftMargin: 10; right: extras.left; rightMargin: 4; verticalCenter: parent.verticalCenter }
             text: row.name
-            color: row.current ? Theme.text : Theme.textMuted
+            color: row.current ? Theme.text : Theme.textMuted; font.weight: row.current ? Font.Medium : Font.Normal
             opacity: row.asleep && !row.current ? 0.75 : 1
         }
         Row {
             id: extras
-            visible: !row.compact
+            visible: !row.compact && !(row.strip && row.pinned)
             anchors { right: parent.right; rightMargin: 5; verticalCenter: parent.verticalCenter }
             spacing: 1
             IconButton {
@@ -92,8 +94,7 @@ Item {
             Item { width: 4; height: 1 }
         }
     }
-    HoverHandler { id: hover }
-    ATooltip { visible: hover.hovered && !drag.active && (row.compact || row.strip || row.name.length > 24); delay: 900; x: row.strip ? 0 : row.width + 8; y: row.strip ? row.height + 4 : 2; text: row.internal ? row.name : row.name + "\n" + Theme.bareHost(row.url) }
+    HoverHandler { id: hover; onHoveredChanged: row.win.peek(hovered && !drag.active ? row : null) }
     TapHandler { onPressedChanged: if (pressed) row.win.tabs.setCurrent(row.tabId) }
     TapHandler { acceptedButtons: Qt.MiddleButton; onTapped: row.win.closeTab(row.tabId) }
     TapHandler { acceptedButtons: Qt.RightButton; onTapped: point => row.win.showTabMenu(row, point.position) }

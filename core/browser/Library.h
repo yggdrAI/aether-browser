@@ -16,6 +16,7 @@ class Library : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(int historyRevision READ historyRevision NOTIFY historyChanged)
+    Q_PROPERTY(int readingRevision MEMBER m_readingRevision NOTIFY readingChanged)
     Q_PROPERTY(int bookmarksRevision READ bookmarksRevision NOTIFY bookmarksChanged)
 public:
     Library(Database *db, Settings *settings, QObject *parent = nullptr);
@@ -46,6 +47,12 @@ public:
     int addBookmarks(const QVariantList &entries, const QString &workspace);
     int addHistory(const QVariantList &entries);
 
+    // Pages kept for later; not tied to a workspace.
+    Q_INVOKABLE QVariantList reading() const; // [{url, title, host, done}], unread first
+    Q_INVOKABLE bool isInReading(const QUrl &url) const;
+    Q_INVOKABLE void addReading(const QUrl &url, const QString &title);
+    Q_INVOKABLE void setReadingDone(const QString &url, bool done);
+    Q_INVOKABLE void removeReading(const QString &url);
     Q_INVOKABLE QVariantList suggest(const QString &text, const QString &workspace, int limit = 6) const;
 
     Q_INVOKABLE double zoomFor(const QUrl &url) const;
@@ -56,10 +63,12 @@ public:
     bool knowsDomain(const QString &domain) const; // visited and not forgotten
 
 Q_SIGNALS:
+    void readingChanged();
     void historyChanged();
     void bookmarksChanged();
 
 private:
+    int m_readingRevision = 0;
     void touchHistory() { ++m_historyRevision; Q_EMIT historyChanged(); }
     void touchBookmarks() { ++m_bookmarksRevision; Q_EMIT bookmarksChanged(); }
     Database *m_db;

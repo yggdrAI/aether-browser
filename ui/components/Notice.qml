@@ -11,10 +11,12 @@ Item {
     property string iconName
     property string text
     property var actions: []
-    width: row.width + 24; height: 46
+    width: row.width + 24; height: 52
     anchors.horizontalCenter: parent?.horizontalCenter
-    RectangularShadow { anchors.fill: bg; radius: bg.radius; blur: 24; offset.y: 6; color: Theme.shadow }
-    Rectangle { id: bg; anchors.fill: parent; radius: Theme.radius + 2; color: Theme.raised; border.color: Theme.lineStrong }
+    RectangularShadow { anchors.fill: bg; radius: bg.radius; blur: 40; offset.y: 14; color: Theme.shadow }
+    y: 0
+    NumberAnimation on opacity { from: 0; to: 1; duration: Theme.normal }
+    Rectangle { id: bg; anchors.fill: parent; radius: Theme.radius + 5; color: Theme.raised; border.color: Theme.lineStrong; Rectangle { x: parent.radius; width: parent.width - 2 * x; height: 1; color: Theme.shine; opacity: 0.6 } }
     MouseArea { anchors.fill: parent } // clicks do not reach the page
     Row {
         id: row

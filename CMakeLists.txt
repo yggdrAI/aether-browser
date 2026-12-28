@@ -14,7 +14,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(AETHER_TESTS "Build the tests" ON)
 
-find_package(Qt6 6.10 REQUIRED COMPONENTS
+find_package(Qt6 6.10 REQUIRED COMPONENTS ShaderTools
     Concurrent Core DBus Gui Network Qml Quick QuickControls2 Sql Svg WebEngineCore WebEngineQuick)
 qt_standard_project_setup(REQUIRES 6.10)
 

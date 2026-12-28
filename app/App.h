@@ -52,6 +52,8 @@ class App : public QObject
     Q_PROPERTY(QString securityPatches READ securityPatches CONSTANT)
     Q_PROPERTY(bool http3 READ http3 WRITE setHttp3 NOTIFY launchOptionsChanged)
     Q_PROPERTY(bool hardwareAcceleration READ hardwareAcceleration WRITE setHardwareAcceleration NOTIFY launchOptionsChanged)
+    Q_PROPERTY(bool tilingDesktop READ tilingDesktop CONSTANT) // draws no title bars and needs none
+    Q_PROPERTY(bool reducedMotion READ reducedMotion CONSTANT)
     Q_PROPERTY(bool tracing READ tracing CONSTANT)
     Q_PROPERTY(QString graphicsApi READ graphicsApi CONSTANT)
 public:
@@ -110,6 +112,12 @@ public:
     // Prints a page's own timings for scripts/pageload.py when AETHER_TRACE is set.
     Q_INVOKABLE void tracePage(const QUrl &url, const QString &timings) const; // first page painted, for the benchmark
     Q_INVOKABLE void setTheme(bool dark) const;
+    // Saves part of a picture as PNG in the download folder; an empty area means all. Returns the path.
+    Q_INVOKABLE QString savePicture(const QVariant &image, const QRectF &area, const QString &title) const;
+    Q_INVOKABLE void openFile(const QString &path) const; // one this browser has just written
+    Q_INVOKABLE void copyPicture(const QVariant &image, const QRectF &area) const;
+    bool tilingDesktop() const;
+    bool reducedMotion() const;
 
     // For tests.
     template <typename T> T *part() const { return findChild<T *>(Qt::FindDirectChildrenOnly); }
@@ -155,6 +163,7 @@ private:
     class DnsGuard *m_dns;
     class Vault *m_vault;
     class Updates *m_updates;
+    class Suggestions *m_suggestions;
     class Assistant *m_assistant;
     class Importer *m_importer;
     QTimer m_sessionTimer, m_purgeTimer;

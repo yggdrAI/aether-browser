@@ -101,6 +101,16 @@ Item {
         return { back: Array.from(trail?.back ?? []).concat(entries(view.history.backItems).reverse()).slice(-25),
                  forward: entries(view.history.forwardItems).concat(Array.from(trail?.forward ?? [])).slice(0, 25) };
     }
+    // A small picture for the preview at the pointer; at most one every few seconds.
+    property real snapped: 0
+    function snap() {
+        if (!Prefs.tabPreviews || !shown || !win.visible || width < 100 || Date.now() - snapped < 4000) return;
+        const item = view ?? pageLoader;
+        snapped = Date.now();
+        item.grabToImage(r => { if (tab) tab.win.keepThumb(tab.tabId, r); }, Qt.size(552, Math.round(552 * height / width)));
+    }
+    Timer { id: snapSoon; interval: 600; onTriggered: { tab.snapped = 0; tab.snap(); } }
+    onLoadingChanged: if (!loading && !internal) snapSoon.restart()
     function toggleReader() {
         if (!view || internal) return;
         const look = { back: String(Theme.page), ink: String(Theme.text), link: String(Theme.accentText), size: Prefs.readerSize, serif: Prefs.readerFont === "serif" };
@@ -227,7 +237,7 @@ Item {
         active: tab.internal && tab.shown
         source: {
             if (!tab.internal) return "";
-            const pages = { newtab: "NewTabPage", history: "HistoryPage", bookmarks: "BookmarksPage", downloads: "DownloadsPage",
+            const pages = { newtab: "NewTabPage", history: "HistoryPage", bookmarks: "BookmarksPage", downloads: "DownloadsPage", reading: "ReadingPage",
                             shield: "ShieldPage", performance: "PerformancePage", settings: "SettingsPage" };
             return "../pages/" + (pages[tab.pageName] ?? "NewTabPage") + ".qml";
         }
@@ -448,13 +458,16 @@ Item {
         anchors.fill: parent
         visible: !!tab.problem
         color: Theme.page
+        readonly property color mood: tab.problem?.kind === "certificate" || tab.problem?.kind === "danger" ? Theme.bad : Theme.accent
+        Glow { anchors.horizontalCenter: parent.horizontalCenter; y: parent.height * 0.3 - height / 2; width: Math.max(700, parent.width * 0.8); height: 620; color: Qt.alpha(parent.mood, Theme.dark ? 0.20 : 0.13) }
+        MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons } // nothing reaches the page behind
         Column {
             width: Math.min(parent.width - 60, 520)
             anchors.centerIn: parent
             spacing: Theme.gap3
-            Rectangle {
-                width: 52; height: 52; radius: 16; color: Theme.accentSoft
-                AIcon { anchors.centerIn: parent; size: 24; name: tab.problem?.icon ?? ""; color: tab.problem?.kind === "certificate" ? Theme.bad : Theme.accentText }
+            AGlass {
+                width: 68; height: 68; radius: 21
+                AIcon { anchors.centerIn: parent; size: 28; name: tab.problem?.icon ?? ""; color: ["certificate", "danger"].includes(tab.problem?.kind) ? Theme.bad : Theme.accentText }
             }
             AText { width: parent.width; text: tab.problem?.title ?? ""; font.pixelSize: Theme.heading; font.weight: Font.DemiBold; wrapMode: Text.Wrap }
             AText { width: parent.width; text: tab.problem?.text ?? ""; color: Theme.textMuted; wrapMode: Text.Wrap; lineHeight: 1.35; maximumLineCount: 8 }

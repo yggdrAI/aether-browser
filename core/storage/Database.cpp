@@ -63,6 +63,16 @@ void Database::migrate()
     const int version = scalar(u"PRAGMA user_version"_s).toInt();
     if (version >= kSchemaVersion)
         return;
+    // An older version can go back to this copy; the newest one per version stays.
+    if (version > 0 && m_path != u":memory:") {
+        const QString copy = m_path + u".v%1-backup"_s.arg(version);
+        QFile::remove(copy);
+        run(u"VACUUM INTO ?"_s, {copy});
+        if (!QFile::setPermissions(copy, QFile::ReadOwner | QFile::WriteOwner)) {
+            qCCritical(lcDb) << "no backup could be made, so the database stays as it is:" << copy;
+            return;
+        }
+    }
     static const char *const first[] = {
         "CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)",
         "CREATE TABLE history(url TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '', visits INTEGER NOT NULL DEFAULT 1,"
@@ -89,12 +99,18 @@ void Database::migrate()
     static const char *const second[] = {
         "CREATE TABLE saved_sessions(name TEXT PRIMARY KEY, data TEXT NOT NULL, created INTEGER NOT NULL)",
     };
+    static const char *const third[] = {
+        "CREATE TABLE reading(url TEXT PRIMARY KEY, title TEXT NOT NULL, added INTEGER NOT NULL, done INTEGER NOT NULL DEFAULT 0)",
+    };
     begin();
     if (version < 1)
         for (const char *sql : first)
             run(QString::fromLatin1(sql));
     if (version < 2)
         for (const char *sql : second)
+            run(QString::fromLatin1(sql));
+    if (version < 3)
+        for (const char *sql : third)
             run(QString::fromLatin1(sql));
     run(u"PRAGMA user_version=%1"_s.arg(kSchemaVersion));
     commit();

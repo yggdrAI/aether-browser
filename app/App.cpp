@@ -3,6 +3,7 @@
 
 #include "App.h"
 
+#include "CornerCutter.h"
 #include "IconProvider.h"
 #include "Notifier.h"
 #include "browser/AddressResolver.h"
@@ -10,6 +11,7 @@
 #include "browser/Library.h"
 #include "browser/Profiles.h"
 #include "browser/Shortcuts.h"
+#include "browser/Suggestions.h"
 #include "browser/Workspaces.h"
 #include "downloads/Downloads.h"
 #include "performance/ResourceMonitor.h"
@@ -39,6 +41,9 @@
 #include <QQmlComponent>
 #include <QStandardPaths>
 #include <QStyleHints>
+#include <QAccessibilityHints>
+#include <QImage>
+#include <QRegularExpression>
 #include <QtWebEngineCore/qtwebenginecoreglobal.h>
 
 using namespace Qt::StringLiterals;
@@ -99,6 +104,7 @@ App::App(bool safeGraphics, QObject *parent)
             m_notifier->show(tr("Download finished"), name);
     });
 
+    m_suggestions = new Suggestions(m_settings, this);
     m_dns = new DnsGuard(m_settings, this);
     m_vault = new Vault(this);
     m_updates = new Updates(m_settings, QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + u"/updates", this);
@@ -215,9 +221,11 @@ void App::registerTypes()
     qmlRegisterSingletonInstance(uri, 1, 0, "Suspension", m_suspension);
     qmlRegisterSingletonInstance(uri, 1, 0, "Profiles", m_profiles);
     qmlRegisterSingletonInstance(uri, 1, 0, "Vault", m_vault);
+    qmlRegisterSingletonInstance(uri, 1, 0, "Suggestions", m_suggestions);
     qmlRegisterSingletonInstance(uri, 1, 0, "Updates", m_updates);
     qmlRegisterSingletonInstance(uri, 1, 0, "Assistant", m_assistant);
     qmlRegisterSingletonInstance(uri, 1, 0, "Importer", m_importer);
+    qmlRegisterType<CornerCutter>(uri, 1, 0, "CornerCutter");
     qmlRegisterType<WorkspaceTabs>(uri, 1, 0, "WorkspaceTabs");
     qmlRegisterUncreatableType<BrowserWindow>(uri, 1, 0, "BrowserWindow", u"made by App"_s);
     qmlRegisterUncreatableType<TabModel>(uri, 1, 0, "TabModel", u"made by BrowserWindow"_s);
@@ -560,6 +568,52 @@ void App::makeDefaultBrowser() const
 {
     QProcess::startDetached(u"xdg-settings"_s,
                             {u"set"_s, u"default-web-browser"_s, QGuiApplication::desktopFileName() + u".desktop"});
+}
+
+static QImage cut(const QVariant &image, const QRectF &area)
+{
+    const QImage all = image.value<QImage>();
+    return area.isEmpty() ? all : all.copy(area.toAlignedRect().intersected(all.rect()));
+}
+
+QString App::savePicture(const QVariant &image, const QRectF &area, const QString &title) const
+{
+    static const QRegularExpression unsafe(u"[/\\\\:*?\"<>|\\x00-\\x1f]+"_s);
+    QString name = title;
+    name = name.replace(unsafe, u" "_s).simplified().left(80);
+    while (name.startsWith(u'.'))
+        name.remove(0, 1);
+    const QString path = m_settings->text(u"downloadDir"_s) + u'/' + (name.isEmpty() ? u"page"_s : name)
+        + QDateTime::currentDateTime().toString(u"' 'yyyyMMdd-HHmmss-zzz'.png'"_s);
+    return cut(image, area).save(path) ? path : QString();
+}
+
+void App::openFile(const QString &path) const { Graphics::openExternally(QUrl::fromLocalFile(path)); }
+
+void App::copyPicture(const QVariant &image, const QRectF &area) const
+{
+    QGuiApplication::clipboard()->setImage(cut(image, area));
+}
+
+bool App::tilingDesktop() const
+{
+    static const bool yes = [] {
+        const QString d = qEnvironmentVariable("XDG_CURRENT_DESKTOP").toLower();
+        for (const char *name : {"hyprland", "sway", "river", "niri", "i3", "bspwm", "qtile", "awesome", "dwm"})
+            if (d.contains(QLatin1StringView(name)))
+                return true;
+        return false;
+    }();
+    return yes;
+}
+
+bool App::reducedMotion() const
+{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 12, 0)
+    return QGuiApplication::styleHints()->accessibility()->motionPreference() == Qt::MotionPreference::ReducedMotion;
+#else
+    return false;
+#endif
 }
 
 void App::setTheme(bool dark) const

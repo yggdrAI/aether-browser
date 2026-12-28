@@ -9,6 +9,7 @@ import Aether.UI
 APage {
     id: page
     title: qsTr("History")
+    lead: LibrarySections { host: page }
     note: Prefs.saveHistory ? "" : qsTr("Saving is switched off in the privacy settings.")
     property int limit: 150
     readonly property var entries: Library.historyRevision, Library.history(search.text, limit)

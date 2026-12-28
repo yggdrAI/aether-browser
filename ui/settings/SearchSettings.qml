@@ -26,6 +26,10 @@ SettingsSection {
         }
     }
     ACard {
+        width: parent.width; title: qsTr("While typing")
+        SwitchRow { label: qsTr("Suggestions from the search engine"); note: Suggestions.supported ? qsTr("Sends what you type in the address bar to %1. Never in private windows, and never text that looks like an address or a long number.").arg(Address.engineName) : qsTr("%1 offers none that AETHER can use.").arg(Address.engineName); pref: "searchSuggestions" }
+    }
+    ACard {
         width: parent.width; title: qsTr("Add an engine"); note: qsTr("Put %s where the search terms belong.")
         Row { width: parent.width; spacing: Theme.gap2
             AField { id: name; width: 150; placeholderText: qsTr("Name") }

@@ -10,6 +10,7 @@ import Aether.UI
 APage {
     id: page
     title: qsTr("Bookmarks")
+    lead: LibrarySections { host: page }
     property string space: ""
     readonly property var entries: Library.bookmarksRevision, Library.bookmarks(space, search.text)
     onWinChanged: if (win) space = win.tabs.workspace

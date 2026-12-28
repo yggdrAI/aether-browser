@@ -30,7 +30,7 @@ public:
     bool begin() { return m_db.transaction(); }
     bool commit() { return m_db.commit(); }
 
-    static constexpr int kSchemaVersion = 2;
+    static constexpr int kSchemaVersion = 3;
 
 private:
     bool open();

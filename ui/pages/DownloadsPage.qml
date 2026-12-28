@@ -9,14 +9,24 @@ import Aether.UI
 APage {
     id: page
     title: qsTr("Downloads")
+    lead: LibrarySections { host: page }
     note: Prefs.downloadDir
     actions: [ AButton { text: qsTr("Clear list"); iconName: "trash-2"; enabled: Downloads.count > 0; onClicked: Downloads.clearFinished() } ]
+    property string kind: ""
+    readonly property var endings: ({ document: ["pdf", "doc", "docx", "odt", "ods", "odp", "xls", "xlsx", "ppt", "pptx", "txt", "md", "csv", "epub", "html"], image: ["png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "bmp", "ico"],
+        media: ["mp4", "mkv", "webm", "mov", "mp3", "flac", "ogg", "opus", "wav", "m4a"], archive: ["zip", "gz", "xz", "zst", "bz2", "7z", "rar", "tar", "iso"] })
+    function kindOf(name) { const end = name.toLowerCase().split(".").pop(); for (const k in endings) if (endings[k].includes(end)) return k; return "other"; }
+    readonly property var icons: ({ document: "file", image: "image", media: "film", archive: "hard-drive", other: "file-code" })
+    ASegments {
+        visible: Downloads.count > 0; value: page.kind; onPicked: v => page.kind = v
+        options: [{ value: "", label: qsTr("All") }, { value: "document", label: qsTr("Documents") }, { value: "image", label: qsTr("Pictures") }, { value: "media", label: qsTr("Audio and video") }, { value: "archive", label: qsTr("Archives") }, { value: "other", label: qsTr("Other") }]
+    }
     EmptyState { visible: Downloads.count === 0; iconName: "download"; text: qsTr("No downloads") }
     Column {
         width: parent.width; spacing: 8
         Repeater {
             model: Downloads
-            Rectangle {
+            AGlass {
                 id: item
                 required property int downloadId
                 required property string name
@@ -30,9 +40,11 @@ APage {
                 required property bool exists
                 readonly property bool running: status === "running" || status === "paused"
                 readonly property bool unsafe: status === "unconfirmed"
-                width: parent.width; height: unsafe ? 96 : 66
-                radius: Theme.radius + 2; color: Theme.card; border.color: unsafe ? Qt.alpha(Theme.warning, 0.5) : Theme.line
-                AIcon { x: 16; y: 23; size: 20; name: item.unsafe ? "shield-alert" : item.status === "done" ? "file" : item.running ? "download" : "circle-x"; color: item.unsafe ? Theme.warning : item.running ? Theme.accentText : Theme.textMuted }
+                readonly property string kind: page.kindOf(name)
+                visible: !page.kind || page.kind === kind
+                width: parent.width; height: unsafe ? 98 : 70
+                radius: Theme.radius + 4; border.color: unsafe ? Qt.alpha(Theme.warning, 0.5) : Theme.line
+                AIcon { x: 16; y: 23; size: 20; name: item.unsafe ? "shield-alert" : item.status === "done" ? page.icons[item.kind] : item.running ? "download" : "circle-x"; color: item.unsafe ? Theme.warning : item.running ? Theme.accentText : Theme.textMuted }
                 Column {
                     x: 52; y: 13; width: parent.width - x - buttons.width - 20; spacing: 4
                     AText { width: parent.width; text: item.name; font.weight: Font.Medium; font.strikeout: item.status === "done" && !item.exists }

@@ -21,17 +21,25 @@ class ResourceMonitor : public QObject
     Q_PROPERTY(QVariantList processes READ processes NOTIFY updated) // {pid, kind, memory, cpu}
     Q_PROPERTY(QVariantList memoryTrail READ memoryTrail NOTIFY updated)
     Q_PROPERTY(QVariantList cpuTrail READ cpuTrail NOTIFY updated)
+    Q_PROPERTY(double gpu READ gpu NOTIFY updated)                   // percent of its busiest engine; -1: not available
+    Q_PROPERTY(double gpuMemory READ gpuMemory NOTIFY updated)
+    Q_PROPERTY(QVariantList gpuTrail READ gpuTrail NOTIFY updated)
     Q_PROPERTY(bool exact READ exact NOTIFY updated)                 // false: shared memory is estimated
 public:
     struct Process {
         qint64 pid = 0, parent = 0;
-        quint64 ticks = 0;
+        double busy = 0; // seconds of processor time so far
         QString kind;
         double memory = 0, cpu = 0;
         bool exact = true;
     };
 
     explicit ResourceMonitor(QObject *parent = nullptr);
+    double gpu() const { return m_gpu; }
+    double gpuMemory() const { return m_gpuMemory; }
+    QVariantList gpuTrail() const { return m_gpuTrail; }
+    // What the kernel's DRM drivers write about one client: engine -> nanoseconds.
+    static void readGpuClient(const QByteArray &info, QHash<QByteArray, quint64> *engines, double *memory);
     double memory() const { return m_memory; }
     double cpu() const { return m_cpu; }
     double systemMemory() const;
@@ -57,7 +65,13 @@ private:
     QTimer m_timer;
     QElapsedTimer m_clock;
     QMultiMap<int, int> m_watchers;
-    QHash<qint64, quint64> m_lastTicks;
+    static QHash<qint64, Process> allProcesses();
+    static void measure(Process *p);
+    void sampleGpu(double seconds);
+    QHash<qint64, double> m_lastBusy;
+    QHash<QByteArray, quint64> m_lastEngines;
+    QVariantList m_gpuTrail;
+    double m_gpu = -1, m_gpuMemory = 0;
     QList<Process> m_processes;
     QVariantList m_memoryTrail, m_cpuTrail;
     double m_memory = 0, m_cpu = 0, m_available = 0;

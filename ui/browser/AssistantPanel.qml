@@ -72,7 +72,7 @@ Rectangle {
                     // Markdown with remote pictures would tell their server about the answer.
                     textFormat: TextEdit.PlainText
                     wrapMode: TextEdit.Wrap; readOnly: true; selectByMouse: true
-                    color: Theme.text; selectionColor: Theme.accent; selectedTextColor: Theme.onAccent
+                    color: Theme.text; selectionColor: Theme.accent; selectedTextColor: Theme.accentInk
                     font.family: Theme.sans; font.pixelSize: Theme.body
                 }
             }

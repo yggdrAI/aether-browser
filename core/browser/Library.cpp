@@ -117,6 +117,45 @@ void Library::expireHistory()
                   {QDateTime::currentDateTime().addDays(-days).toMSecsSinceEpoch()});
 }
 
+QVariantList Library::reading() const
+{
+    QVariantList out;
+    QSqlQuery q = m_db->run(u"SELECT url, title, done FROM reading ORDER BY done, added DESC"_s);
+    while (q.next())
+        out.append(QVariantMap{{u"url"_s, q.value(0)}, {u"title"_s, q.value(1)}, {u"done"_s, q.value(2).toBool()},
+                               {u"host"_s, QUrl(q.value(0).toString()).host()}});
+    return out;
+}
+
+bool Library::isInReading(const QUrl &url) const
+{
+    return m_db->scalar(u"SELECT 1 FROM reading WHERE url=?"_s, {key(url)}).isValid();
+}
+
+void Library::addReading(const QUrl &url, const QString &title)
+{
+    if (!isRecordable(url))
+        return;
+    m_db->run(u"INSERT OR REPLACE INTO reading(url, title, added) VALUES(?,?,?)"_s,
+              {key(url), title.isEmpty() ? url.host() : title, QDateTime::currentMSecsSinceEpoch()});
+    ++m_readingRevision;
+    Q_EMIT readingChanged();
+}
+
+void Library::setReadingDone(const QString &url, bool done)
+{
+    m_db->run(u"UPDATE reading SET done=? WHERE url=?"_s, {done, url});
+    ++m_readingRevision;
+    Q_EMIT readingChanged();
+}
+
+void Library::removeReading(const QString &url)
+{
+    m_db->run(u"DELETE FROM reading WHERE url=?"_s, {url});
+    ++m_readingRevision;
+    Q_EMIT readingChanged();
+}
+
 bool Library::isBookmarked(const QUrl &url, const QString &workspace) const
 {
     return m_db->scalar(u"SELECT 1 FROM bookmarks WHERE url=? AND workspace=?"_s, {url.toString(), workspace}).isValid();

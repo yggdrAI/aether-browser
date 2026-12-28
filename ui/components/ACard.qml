@@ -5,18 +5,15 @@ import QtQuick
 import Aether.UI
 
 // Surface with a title line; children are stacked below it.
-Rectangle {
+AGlass {
     id: card
     default property alias content: column.data
     property string title
     property string note
     property alias spacing: column.spacing
-    property int pad: Theme.gap4
+    property int pad: 20
     implicitHeight: column.y + column.height + pad
-    radius: Theme.radiusLarge
-    color: Theme.card
-    border.color: Theme.line
-    AText { id: head; visible: card.title !== ""; x: card.pad; y: card.pad; width: parent.width - 2 * card.pad; text: card.title; font.weight: Font.DemiBold; font.pixelSize: 14 }
+    AText { id: head; visible: card.title !== ""; x: card.pad; y: card.pad; width: parent.width - 2 * card.pad; text: card.title; font.weight: Font.DemiBold; font.pixelSize: Theme.title - 1 }
     AText {
         id: sub
         visible: card.note !== ""

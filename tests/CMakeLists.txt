@@ -34,6 +34,8 @@ app_test(pages everyPageOpens)
 app_test(keys recordsAShortcut)
 app_test(history historyOutlivesTheView savedSessions survivesLateAnswers)
 app_test(split splitGroupsAndPalette readerView)
+app_test(shell pinnedTilesAndPanels omnibox ownWindowFrame)
+app_test(capture picturesOfPages)
 app_test(private addsAnExtension savesAndFillsLogins fillsInDetails assistantAnswers)
 app_test(protection pagesAreProtected dnsStepsBack)
 

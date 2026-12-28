@@ -3,12 +3,48 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Controls.Basic
 import Aether.Core
 import Aether.UI
 
 SettingsSection {
     id: section
     readonly property var pool: Shortcuts.list().filter(c => !["nextTab", "previousTab", "lastTab", "address", "quit", "closeTab", "nextPane"].includes(c.action)).map(c => ({ id: c.action, label: c.label, icon: win?.icons[c.action] ?? "command" }))
+    ACard {
+        width: parent.width; title: qsTr("Looks"); note: qsTr("A look sets colours and the new tab page. Everything can be changed below.")
+        Flow {
+            width: parent.width; spacing: 12
+            Repeater {
+                model: Theme.looks
+                AbstractButton {
+                    id: look
+                    required property var modelData
+                    readonly property bool on: ["theme", "accent", "scene"].every(k => Prefs[k] === modelData[k]) && (modelData.theme === "light" || Prefs.surfaceColor === modelData.surfaceColor)
+                    readonly property color tone: modelData.theme === "light" ? "#f2f1f7" : modelData.surfaceColor
+                    width: (parent.width - 24) / 3; height: 118; hoverEnabled: true
+                    Accessible.role: Accessible.RadioButton; Accessible.name: modelData.name; Accessible.checked: on
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                    onClicked: { for (const k in modelData) if (k !== "name") Prefs.set(k, modelData[k]); }
+                    background: null
+                    contentItem: Item {
+                        Rectangle {
+                            id: face
+                            width: parent.width; height: 88; radius: Theme.radius + 2; color: look.tone; clip: true
+                            Glow { visible: look.modelData.scene !== "plain"; x: (parent.width - width) / 2; y: 46; width: parent.width * 1.1; height: 90; color: Qt.alpha(look.modelData.accent, 0.6) }
+                            Rectangle { x: 8; y: 8; width: parent.width * 0.24; height: 72; radius: 6; color: look.modelData.theme === "light" ? "#ffffff" : "#16ffffff"
+                                Column { x: 7; y: 9; spacing: 6; Repeater { model: 4; Rectangle { required property int index; width: face.width * 0.24 - 14; height: 6; radius: 3; color: index === 1 ? look.modelData.accent : look.modelData.theme === "light" ? "#20000000" : "#26ffffff" } } } }
+                            Rectangle { x: parent.width * 0.24 + 18; y: 10; width: parent.width * 0.5; height: 9; radius: 5; color: look.modelData.theme === "light" ? "#20000000" : "#26ffffff" }
+                            Rectangle { anchors.fill: parent; radius: parent.radius; color: "transparent"; border { width: look.on ? 2 : 1; color: look.on ? Theme.accent : look.hovered ? Theme.lineStrong : Theme.line } }
+                        }
+                        AText { y: 94; x: 4; text: look.modelData.name; font.pixelSize: Theme.small; color: look.on ? Theme.text : Theme.textMuted; font.weight: look.on ? Font.DemiBold : Font.Normal }
+                        AIcon { visible: look.on; anchors.right: parent.right; y: 95; name: "check"; size: 14; color: Theme.accentText }
+                    }
+                    AFocusRing { target: look }
+                }
+            }
+        }
+        ASettingRow { label: qsTr("New tab page"); ASegments { value: Prefs.scene; options: [{ value: "horizon", label: qsTr("Horizon") }, { value: "dawn", label: qsTr("Dawn") }, { value: "plain", label: qsTr("Plain") }]; onPicked: v => Prefs.set("scene", v) } }
+    }
     ACard {
         width: parent.width; title: qsTr("Theme")
         ASettingRow { label: qsTr("Colours"); ASegments { value: Prefs.theme; options: [{ value: "dark", label: qsTr("Dark"), icon: "moon" }, { value: "light", label: qsTr("Light"), icon: "sun" }]; onPicked: v => Prefs.set("theme", v) } }
@@ -37,12 +73,14 @@ SettingsSection {
         width: parent.width; title: qsTr("Effects")
         SwitchRow { label: qsTr("Translucent window"); note: qsTr("Lets the desktop shine through the sidebar and toolbar. Blur comes from the compositor."); pref: "translucent" }
         ASettingRow { visible: Prefs.translucent; label: qsTr("Strength of the glass"); note: qsTr("%1 % of the desktop shows through").arg(Math.round(100 - Prefs.glassOpacity * 100)); ASlider { from: 0; to: 0.5; value: 1 - Prefs.glassOpacity; Accessible.name: qsTr("Strength of the glass"); onMoved: Prefs.set("glassOpacity", 1 - value) } }
-        SwitchRow { label: qsTr("Animations"); pref: "animations" }
+        SwitchRow { label: qsTr("Animations"); note: App.reducedMotion ? qsTr("Your desktop asks for less motion, so they stay off.") : ""; pref: "animations" }
+        ASettingRow { label: qsTr("Window buttons"); note: qsTr("Automatic shows them where the desktop does not arrange windows itself."); ASegments { value: Prefs.windowControls; options: [{ value: "auto", label: qsTr("Automatic") }, { value: "show", label: qsTr("Show") }, { value: "hide", label: qsTr("Hide") }]; onPicked: v => Prefs.set("windowControls", v) } }
     }
     ACard {
         width: parent.width; title: qsTr("Tabs")
         ASettingRow { label: qsTr("Place of the tabs"); note: Prefs.tabLayout === "top" ? qsTr("The sidebar shrinks to a slim rail.") : ""; ASegments { value: Prefs.tabLayout; options: [{ value: "side", label: qsTr("Sidebar"), icon: "panel-left" }, { value: "top", label: qsTr("On top"), icon: "panel-top" }]; onPicked: v => Prefs.set("tabLayout", v) } }
         SwitchRow { label: qsTr("Slim sidebar"); note: Prefs.tabLayout === "top" ? qsTr("Hides it, as the tabs are on top.") : qsTr("Shows icons only."); pref: "sidebarCollapsed" }
+        SwitchRow { label: qsTr("Preview of tabs"); note: qsTr("A small picture when the pointer rests on a tab. Pictures stay in memory and go with the tab."); pref: "tabPreviews" }
         SwitchRow { label: qsTr("Show memory and processor use"); note: qsTr("Measured every five seconds while the window is active."); pref: "showResourceChip" }
     }
     ACard {

@@ -12,14 +12,15 @@ Rectangle {
     property string url
     property string title
     property string lead
+    signal opened
     property string tail
-    width: parent?.width ?? 0; height: 42
+    width: parent?.width ?? 0; height: 44
     radius: Theme.radius
     color: hover.hovered ? Theme.hover : "transparent"
     HoverHandler { id: hover }
     MouseArea {
         anchors.fill: parent; acceptedButtons: Qt.LeftButton | Qt.MiddleButton; cursorShape: Qt.PointingHandCursor
-        onClicked: mouse => mouse.button === Qt.MiddleButton || (mouse.modifiers & Qt.ControlModifier) ? row.win.openTab(row.url, true) : row.win.openTab(row.url)
+        onClicked: mouse => { row.opened(); mouse.button === Qt.MiddleButton || (mouse.modifiers & Qt.ControlModifier) ? row.win.openTab(row.url, true) : row.win.openTab(row.url); }
     }
     AText { x: 12; height: parent.height; width: 40; visible: row.lead !== ""; text: row.lead; color: Theme.textFaint; font.pixelSize: Theme.small }
     SiteBadge { id: badge; x: row.lead ? 58 : 12; anchors.verticalCenter: parent.verticalCenter; host: Theme.bareHost(row.url) }

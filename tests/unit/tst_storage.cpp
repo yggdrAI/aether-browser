@@ -59,6 +59,32 @@ private Q_SLOTS:
         QVERIFY(!(QFile::permissions(db.path()) & others));
     }
 
+    // The path of someone who has used AETHER since its first version.
+    void upgradesKeepDataAndACopy()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(u"old.db"_s);
+        {
+            Database db(path);
+            db.run(u"INSERT INTO bookmarks(url, title, workspace, created) VALUES('https://a.test/','A','personal',1)"_s);
+            db.run(u"DROP TABLE reading"_s);
+            db.run(u"DROP TABLE saved_sessions"_s);
+            db.run(u"PRAGMA user_version=1"_s);
+        }
+        {
+            Database db(path);
+            QCOMPARE(db.scalar(u"PRAGMA user_version"_s).toInt(), Database::kSchemaVersion);
+            QCOMPARE(db.scalar(u"SELECT title FROM bookmarks"_s).toString(), u"A"_s);
+            QCOMPARE(db.scalar(u"SELECT count(*) FROM reading"_s).toInt(), 0);
+            QCOMPARE(db.scalar(u"SELECT count(*) FROM saved_sessions"_s).toInt(), 0);
+        }
+        const QString copy = path + u".v1-backup";
+        QVERIFY(QFile::exists(copy));
+        QCOMPARE(QFile::permissions(copy) & (QFile::ReadGroup | QFile::ReadOther), QFile::Permissions());
+        Database old(copy); // opens and still holds everything
+        QCOMPARE(old.scalar(u"SELECT title FROM bookmarks"_s).toString(), u"A"_s);
+    }
+
     void damagedFileIsMovedAside()
     {
         QTemporaryDir dir;

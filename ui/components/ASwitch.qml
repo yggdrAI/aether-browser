@@ -27,7 +27,7 @@ AbstractButton {
             width: 17; height: 17; radius: 9
             anchors.verticalCenter: parent.verticalCenter
             x: sw.on ? parent.width - width - 3 : 3
-            color: sw.on ? Theme.onAccent : Theme.textMuted
+            color: sw.on ? Theme.accentInk : Theme.textMuted
             Behavior on x { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
         }
     }

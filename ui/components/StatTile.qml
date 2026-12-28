@@ -4,17 +4,14 @@
 import QtQuick
 import Aether.UI
 
-Rectangle {
+AGlass {
     id: tile
     property string label
     property string value
     property string note
     property string iconName
     implicitHeight: 96
-    radius: Theme.radiusLarge
-    color: Theme.card
-    border.color: Theme.line
-    AIcon { name: tile.iconName; size: 16; color: Theme.accentText; anchors { right: parent.right; top: parent.top; margins: 14 } }
+    AIcon { name: tile.iconName; size: 16; color: Theme.textFaint; anchors { right: parent.right; top: parent.top; margins: 14 } }
     Column {
         anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: Theme.gap4 }
         spacing: 3

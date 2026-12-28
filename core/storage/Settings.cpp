@@ -21,21 +21,24 @@ const QVariantMap &Settings::defaults()
         {u"workspaceAccents"_s, true},
         {u"translucent"_s, true},
         {u"animations"_s, true},
-        {u"surfaceColor"_s, u"#0b0a10"_s}, // darkest tone of the dark theme; the others follow
+        {u"surfaceColor"_s, u"#0c0c10"_s}, // darkest tone of the dark theme; the others follow
         {u"glassOpacity"_s, 0.80},
         {u"corners"_s, u"round"_s}, // square | soft | round
+        {u"windowControls"_s, u"auto"_s}, // auto | show | hide
+        {u"scene"_s, u"horizon"_s}, // new tab page: horizon | dawn | plain
+        {u"tabPreviews"_s, true},
         {u"checkUpdates"_s, false},
         {u"updateSeen"_s, QString()},
         {u"textScale"_s, 1.0},
         {u"highContrast"_s, false},
         {u"tabLayout"_s, u"side"_s}, // side | top
         {u"splitRatio"_s, 0.5},
-        {u"toolbarItems"_s, QVariantList{u"palette"_s, u"reader"_s, u"split"_s}},
-        {u"sidebarItems"_s, QVariantList{u"bookmarks"_s, u"history"_s, u"downloads"_s, u"shield"_s, u"performance"_s, u"settings"_s}},
+        {u"toolbarItems"_s, QVariantList{u"readLater"_s, u"reader"_s, u"split"_s}},
+        {u"sidebarItems"_s, QVariantList{u"shield"_s, u"performance"_s, u"extensions"_s, u"downloads"_s, u"settings"_s}},
         {u"hiddenMenuItems"_s, QVariantList()},
         {u"readerFont"_s, u"serif"_s}, // serif | sans
         {u"readerSize"_s, 19},
-        {u"sidebarWidth"_s, 252},
+        {u"sidebarWidth"_s, 264},
         {u"sidebarCollapsed"_s, false},
         {u"showResourceChip"_s, true},
         // General
@@ -46,6 +49,7 @@ const QVariantMap &Settings::defaults()
         // Search
         {u"searchEngine"_s, u"google"_s},
         {u"customEngines"_s, QVariantList()},
+        {u"searchSuggestions"_s, false}, // sends what is typed to the search engine
         // Privacy
         {u"saveHistory"_s, true},
         {u"historyDays"_s, 90},

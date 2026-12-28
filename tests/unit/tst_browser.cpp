@@ -6,6 +6,7 @@
 #include "browser/Library.h"
 #include "browser/Profiles.h"
 #include "browser/Shortcuts.h"
+#include "browser/Suggestions.h"
 #include "browser/TabModel.h"
 #include "browser/Workspaces.h"
 #include "downloads/Downloads.h"
@@ -210,6 +211,37 @@ private Q_SLOTS:
         QCOMPARE(b[u"title"_s].toString(), u"A <b> & c"_s);
         QCOMPARE(b[u"url"_s].toString(), u"https://a.example/?x=1&y=2"_s);
         QCOMPARE(l.importBookmarks(QUrl(u"file:///no/file"_s), u"v"_s), -1);
+    }
+
+    void readingList()
+    {
+        Database db(u":memory:"_s);
+        Settings settings(&db);
+        Library lib(&db, &settings);
+        lib.addReading(QUrl(u"https://a.test/x"_s), u"A"_s);
+        lib.addReading(QUrl(u"https://user:pw@b.test/"_s), {});
+        lib.addReading(QUrl(u"aether://settings"_s), u"no"_s);
+        QCOMPARE(lib.reading().size(), 2);
+        QVERIFY(lib.isInReading(QUrl(u"https://a.test/x"_s)));
+        for (const QVariant &r : lib.reading())
+            QVERIFY(!r.toMap().value(u"url"_s).toString().contains(u"pw"));
+        lib.setReadingDone(u"https://a.test/x"_s, true);
+        QCOMPARE(lib.reading().last().toMap().value(u"title"_s).toString(), u"A"_s); // read ones go last
+        lib.removeReading(u"https://a.test/x"_s);
+        QCOMPARE(lib.reading().size(), 1);
+    }
+
+    void suggestionsKeepSecrets()
+    {
+        for (const char *yes : {"weather berlin", "qt", "how old is the moon"})
+            QVERIFY2(Suggestions::mayAsk(QString::fromLatin1(yes)), yes);
+        for (const char *no : {"a", "example.com", "https://x", "me@home", "/etc/passwd", "4111111111111111", "ghp_abcdefghijklmnopqrstuvwxyz0123"})
+            QVERIFY2(!Suggestions::mayAsk(QString::fromLatin1(no)), no);
+        QCOMPARE(Suggestions::parse("[\"q\",[\"one\",\"\",\"two\"],[]]"), QStringList({u"one"_s, u"two"_s}));
+        QVERIFY(Suggestions::parse("<html>").isEmpty());
+        Database db(u":memory:"_s);
+        Settings settings(&db);
+        QVERIFY(!settings.flag(u"searchSuggestions"_s)); // nothing is sent before the user agrees
     }
 
     void zoom()

@@ -22,6 +22,7 @@
 
 #include <QGuiApplication>
 #include <QJsonArray>
+#include <QImage>
 #include <QJsonDocument>
 #include <QQmlContext>
 #include <QQmlExpression>
@@ -141,6 +142,12 @@ class TestApp : public QObject
 private Q_SLOTS:
     void initTestCase()
     {
+        // Installed here because QtTest brings its own handler when it starts.
+        previousHandler = qInstallMessageHandler([](QtMsgType t, const QMessageLogContext &c, const QString &m) {
+            if (t == QtWarningMsg || t == QtCriticalMsg)
+                warnings.append(QString::fromLatin1(c.category) + u": " + m);
+            previousHandler(t, c, m);
+        });
         const QString data = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
         QDir().mkpath(data + u"/filters");
         const auto put = [&](const QString &n, const QByteArray &t) { QFile f(data + u"/filters/" + n); QVERIFY(f.open(QIODevice::WriteOnly)); f.write(t); };
@@ -308,6 +315,88 @@ private Q_SLOTS:
         QTRY_COMPARE(js(u"currentTab.pageName + '/' + currentTab.pagePart"_s).toString(), u"settings/privacy"_s);
         QTest::qWait(500);
         shot("found");
+    }
+
+    void pinnedTilesAndPanels()
+    {
+        const int id = js(u"openTab('%1')"_s.arg(server.url(u"cdn.test/two"_s))).toInt();
+        QVERIFY(loaded(u"Two"_s));
+        QTRY_VERIFY(js(u"!!thumbs[%1]"_s.arg(id)).toBool()); // the picture for its preview
+        tabs()->set(id, u"pinned"_s, true);
+        js(u"openTab('%1')"_s.arg(server.url(u"cdn.test/three"_s)));
+        QVERIFY(loaded(u"Three"_s));
+        shot("pinned");
+        js(u"readLater()"_s);
+        QCOMPARE(app->part<Library>()->reading().size(), 1);
+        for (const char *panel : {"bookmarks", "reading", "history", "downloads"}) {
+            js(u"side.panel = '%1'"_s.arg(QString::fromLatin1(panel)));
+            shot(QByteArray("panel-").append(panel).constData());
+        }
+        js(u"side.panel = 'tabs'; openPage('reading')"_s);
+        shot("reading");
+        app->part<Library>()->removeReading(app->part<Library>()->reading().first().toMap().value(u"url"_s).toString());
+        js(u"closeTab(%1)"_s.arg(id));
+        QTRY_VERIFY(js(u"!thumbs[%1]"_s.arg(id)).toBool()); // and goes with the tab
+    }
+
+    void omnibox()
+    {
+        app->part<Library>()->visit(QUrl(u"https://news.example/moonlight"_s), u"Moonlight"_s);
+        js(u"commands.address()"_s);
+        type(u"moonlight"_s);
+        QTest::qWait(150);
+        shot("omnibox");
+        QTest::keyClick(win, Qt::Key_Escape);
+        js(u"commands.address()"_s);
+        type(u"clear"_s);
+        QTest::keyClick(win, Qt::Key_Escape);
+        js(u"commands.searchTabs()"_s);
+        QTest::qWait(150);
+        shot("search-tabs");
+        QTest::keyClick(win, Qt::Key_Escape);
+    }
+
+    void picturesOfPages()
+    {
+        js(u"openTab('%1')"_s.arg(server.url(u"news.test/tall"_s)));
+        QVERIFY(loaded(u"Tall"_s));
+        const QDir out(app->part<Settings>()->text(u"downloadDir"_s));
+        QDir().mkpath(out.path());
+        js(u"commands.capturePage()"_s);
+        const auto files = [&] { return QDir(out.path()).entryList({u"Tall*.png"_s}); };
+        QTRY_COMPARE_WITH_TIMEOUT(files().size(), 1, 8000);
+        const QImage all(out.filePath(files().first()));
+        QVERIFY2(all.height() >= 2990, qPrintable(QString::number(all.height())));
+        QCOMPARE(all.pixelColor(all.width() / 2, 2900), QColor(0, 0, 255)); // the far end is really there
+        QTRY_VERIFY(js(u"Math.abs(currentTab.view.height - currentTab.height) < 1"_s).toBool());
+        js(u"commands.captureArea()"_s);
+        QTRY_VERIFY(js(u"capture.visible"_s).toBool());
+        const QPoint at = js(u"(p => Qt.point(p.x, p.y))(capture.mapToItem(null, 100, 100))"_s).toPoint();
+        QTest::mousePress(win, Qt::LeftButton, {}, at);
+        QTest::mouseMove(win, at + QPoint(120, 60));
+        QTest::mouseMove(win, at + QPoint(200, 90));
+        QTest::mouseRelease(win, Qt::LeftButton, {}, at + QPoint(200, 90));
+        shot("capture");
+        QVERIFY(click(u"Save picture"_s));
+        QTRY_COMPARE(files().size(), 2);
+        bool found = false;
+        for (const QString &f : files())
+            found |= QImage(out.filePath(f)).size() == QSize(200, 90);
+        QVERIFY(found);
+    }
+
+    void ownWindowFrame()
+    {
+        app->part<Settings>()->set(u"windowControls"_s, u"show"_s);
+        QTRY_VERIFY(js(u"ownFrame"_s).toBool());
+        QTRY_VERIFY(win->isExposed());
+        shot("frame");
+        app->part<Settings>()->set(u"tabLayout"_s, u"top"_s);
+        shot("frame-top");
+        app->part<Settings>()->reset(u"tabLayout"_s);
+        app->part<Settings>()->set(u"windowControls"_s, u"hide"_s);
+        QTRY_VERIFY(!js(u"ownFrame"_s).toBool());
+        app->part<Settings>()->reset(u"windowControls"_s);
     }
 
     void readerView()
@@ -774,7 +863,7 @@ private Q_SLOTS:
     void everyPageOpens()
     {
         app->part<Vault>()->keepInMemory();
-        for (const char *p : {"history", "bookmarks", "downloads", "shield", "shield/sites", "shield/lists", "shield/rules", "shield/log",
+        for (const char *p : {"history", "bookmarks", "reading", "downloads", "shield", "shield/sites", "shield/lists", "shield/rules", "shield/log",
                               "performance", "settings/appearance", "settings/general", "settings/search", "settings/privacy",
                               "settings/shield", "settings/scripts", "settings/performance", "settings/downloads",
                               "settings/workspaces", "settings/passwords", "settings/sessions", "settings/assistant", "settings/extensions", "settings/shortcuts", "settings/advanced", "settings/about"}) {
@@ -840,11 +929,6 @@ int main(int argc, char **argv)
     if (!qEnvironmentVariableIsSet("AETHER_TEST_ON_SCREEN"))
         qputenv("QT_QPA_PLATFORM", "offscreen"); // never on the desktop by accident
     qputenv("QTWEBENGINE_CHROMIUM_FLAGS", "--host-resolver-rules=\"MAP *.test 127.0.0.1\"");
-    previousHandler = qInstallMessageHandler([](QtMsgType t, const QMessageLogContext &c, const QString &m) {
-        if (t == QtWarningMsg || t == QtCriticalMsg)
-            warnings.append(QString::fromLatin1(c.category) + u": " + m);
-        previousHandler(t, c, m);
-    });
     QCoreApplication::setApplicationName(u"aether"_s);
     QtWebEngineQuick::initialize();
     QQuickWindow::setDefaultAlphaBuffer(true);

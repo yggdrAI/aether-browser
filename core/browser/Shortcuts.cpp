@@ -22,6 +22,7 @@ constexpr Action kActions[] = {
     {"previousTab", "Previous tab", "Ctrl+Shift+Tab", "Tabs"},
     {"lastTab", "Go to the last tab", "Ctrl+9", "Tabs"},
     {"palette", "Command palette", "Ctrl+K", "Navigation"},
+    {"searchTabs", "Search the open tabs", "Ctrl+Shift+A", "Tabs"},
     {"split", "Split view on or off", "Ctrl+Alt+S", "Tabs"},
     {"nextPane", "Go to the other half of a split view", "Ctrl+Alt+Right", "Tabs"},
     {"groupTab", "Put the tab in a group", "Ctrl+Alt+G", "Tabs"},
@@ -45,6 +46,9 @@ constexpr Action kActions[] = {
     {"zoomReset", "Reset the zoom", "Ctrl+0", "Page"},
     {"savePdf", "Save the page as PDF", "Ctrl+P", "Page"},
     {"bookmark", "Bookmark this page", "Ctrl+D", "Page"},
+    {"readLater", "Read this page later", "Ctrl+Shift+L", "Page"},
+    {"captureArea", "Take a picture of an area", "Ctrl+Alt+X", "Page"},
+    {"capturePage", "Take a picture of the whole page", "Ctrl+Alt+P", "Page"},
     {"reader", "Reader view", "Ctrl+Alt+R", "Page"},
     {"translate", "Translate the page", "", "Page"},
     {"devTools", "Developer tools", "F12", "Page"},
@@ -55,6 +59,7 @@ constexpr Action kActions[] = {
     {"downloads", "Downloads", "Ctrl+J", "Open"},
     {"shield", "AETHER Shield", "Ctrl+Shift+S", "Open"},
     {"performance", "Performance", "Shift+Esc", "Open"},
+    {"extensions", "Extensions", "", "Open"},
     {"settings", "Settings", "Ctrl+,", "Open"},
 };
 }

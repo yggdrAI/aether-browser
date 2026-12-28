@@ -11,7 +11,8 @@ Item {
     property string label
     property string note
     width: parent?.width ?? 0
-    implicitHeight: Math.max(slot.childrenRect.height, texts.height) + 14
+    implicitHeight: Math.max(slot.childrenRect.height, texts.height) + 20
+    Rectangle { visible: row.y > 4; y: -Theme.gap2 / 2 - 0.5; width: parent.width; height: 1; color: Theme.line; opacity: 0.7 }
     Rectangle { // found by the search
         anchors { fill: parent; leftMargin: -8; rightMargin: -8 } radius: Theme.radius; color: Theme.accentSoft; border.color: Theme.accentLine
         opacity: Theme.wanted !== "" && Theme.wanted === row.label ? 1 : 0; visible: opacity > 0

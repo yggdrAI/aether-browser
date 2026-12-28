@@ -23,7 +23,7 @@ Item {
 
     Repeater {
         model: 3
-        Rectangle { required property int index; width: chart.width; height: 1; y: chart.plotHeight * index / 2; color: Theme.line }
+        Rectangle { required property int index; width: chart.width; height: 1; y: chart.plotHeight * index / 2; color: Theme.line; opacity: 0.7 }
     }
     AText { text: chart.format(chart.peak); font.pixelSize: Theme.tiny; color: Theme.textFaint; y: 2 }
     AText { anchors { left: parent.left; bottom: parent.bottom } text: qsTr("%1 min ago").arg(Math.round(chart.capacity * chart.secondsPerPoint / 60)); font.pixelSize: Theme.tiny; color: Theme.textFaint }
@@ -33,12 +33,13 @@ Item {
         visible: chart.values.length > 1
         preferredRendererType: Shape.CurveRenderer
         ShapePath {
-            strokeColor: Theme.accent; strokeWidth: 2; fillColor: "transparent"
+            strokeColor: Theme.accentText; strokeWidth: 2; fillColor: "transparent"
             joinStyle: ShapePath.RoundJoin; capStyle: ShapePath.RoundCap
             PathPolyline { path: chart.values.map((v, i) => Qt.point(chart.originX + i * chart.step, chart.yOf(v))) }
         }
         ShapePath {
-            strokeWidth: 0; strokeColor: "transparent"; fillColor: Qt.alpha(Theme.accent, 0.12)
+            strokeWidth: 0; strokeColor: "transparent"
+            fillGradient: LinearGradient { y1: 0; y2: chart.plotHeight; GradientStop { position: 0; color: Qt.alpha(Theme.accent, 0.34) } GradientStop { position: 1; color: Qt.alpha(Theme.accent, 0) } }
             PathPolyline {
                 path: chart.values.length < 2 ? [] : [Qt.point(chart.originX, chart.plotHeight), ...chart.values.map((v, i) => Qt.point(chart.originX + i * chart.step, chart.yOf(v))), Qt.point(chart.width, chart.plotHeight)]
             }

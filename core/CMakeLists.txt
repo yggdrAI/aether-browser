@@ -4,6 +4,7 @@ qt_add_library(aether_core STATIC
     storage/Database.cpp storage/Database.h
     storage/Settings.cpp storage/Settings.h
     browser/AddressResolver.cpp browser/AddressResolver.h
+    browser/Suggestions.cpp browser/Suggestions.h
     browser/BrowserWindow.cpp browser/BrowserWindow.h
     browser/Library.cpp browser/Library.h
     browser/Importer.cpp browser/Importer.h
@@ -30,7 +31,10 @@ qt_add_library(aether_core STATIC
 target_include_directories(aether_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(aether_core
     PUBLIC Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Sql Qt6::WebEngineCore Qt6::WebEngineQuick
-    PRIVATE Qt6::Concurrent Qt6::DBus aether::filter)
+    PRIVATE Qt6::Concurrent aether::filter)
+if(TARGET Qt6::DBus)
+    target_link_libraries(aether_core PRIVATE Qt6::DBus)
+endif()
 
 # Passwords and keys go to the desktop's own secret store. Without the library
 # AETHER still works, but offers to keep none.

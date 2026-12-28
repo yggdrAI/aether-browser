@@ -69,6 +69,21 @@ private Q_SLOTS:
         QCOMPARE(p.decide({.idleMinutes = 999}), P::Active);
     }
 
+    void readsGraphicsDrivers()
+    {
+        // amdgpu, i915 and nouveau name things differently.
+        QHash<QByteArray, quint64> engines;
+        double memory = 0;
+        ResourceMonitor::readGpuClient("pos:\t0\ndrm-driver:\tamdgpu\ndrm-client-id:\t41\ndrm-engine-gfx:\t5000 ns\ndrm-engine-compute:\t70 ns\ndrm-memory-vram:\t2048 KiB\ndrm-memory-gtt: \t1024 KiB\n", &engines, &memory);
+        QCOMPARE(engines.value("gfx"), 5000);
+        QCOMPARE(memory, 3072 * 1024.0);
+        ResourceMonitor::readGpuClient("drm-engine-render:\t9 ns\ndrm-engine-capacity-video:\t2\ndrm-resident-system0:\t1 MiB\n", &engines, &memory);
+        QCOMPARE(engines.size(), 3);
+        QCOMPARE(memory, 4096 * 1024.0);
+        ResourceMonitor::readGpuClient("flags: 02\n", &engines, &memory);
+        QCOMPARE(engines.size(), 3);
+    }
+
     void measuresThisProcess()
     {
         ResourceMonitor m;

@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Window
+import QtQuick.Effects
 import QtWebEngine
 import Aether.Core
 import Aether.UI
@@ -43,8 +44,13 @@ ApplicationWindow {
 
     // ---- tabs --------------------------------------------------------------------
     function register(id, item) { views[id] = item; if (id === currentId) currentTab = item; }
-    function unregister(id) { if (split.includes(id)) split = []; if (currentTab === views[id]) currentTab = null; delete views[id]; }
-    onCurrentIdChanged: { currentTab = views[currentId] ?? null; find.close(); sitePanel.close(); }
+    function unregister(id) { if (split.includes(id)) split = []; if (currentTab === views[id]) currentTab = null; delete views[id]; delete thumbs[id]; }
+    onCurrentIdChanged: { preview.show(null); capture.picture = null; currentTab = views[currentId] ?? null; find.close(); sitePanel.close(); }
+
+    // ---- previews -----------------------------------------------------------------
+    property var thumbs: ({})            // tabId -> picture, for the preview at the pointer
+    function keepThumb(id, picture) { thumbs[id] = picture; }
+    function peek(item) { preview.show(item && item.tabId !== currentId ? item : null); }
 
     function openTab(url, background, after) {
         const id = browser.open(url, !background, after ?? 0);
@@ -84,9 +90,9 @@ ApplicationWindow {
     readonly property var icons: ({ newTab: "plus", closeTab: "x", reopenTab: "undo-2", duplicateTab: "copy", newWindow: "square", privateWindow: "venetian-mask", fullscreen: "maximize", toggleSidebar: "panel-left", tabLayout: "panel-top",
         nextTab: "arrow-right", previousTab: "arrow-left", nextWorkspace: "layers", previousWorkspace: "layers", quit: "log-in", address: "globe", back: "arrow-left", forward: "arrow-right", reload: "rotate-cw", hardReload: "refresh-cw", home: "house", find: "search",
         zoomIn: "zoom-in", zoomOut: "zoom-out", zoomReset: "search", savePdf: "printer", bookmark: "bookmark", devTools: "code-xml", history: "history", bookmarks: "library", downloads: "download", shield: "shield", performance: "gauge", settings: "settings",
-        palette: "command", split: "columns-2", nextPane: "square-split-horizontal", groupTab: "folder-plus", reader: "book-open-text", translate: "languages", assistant: "sparkles", sessions: "square-stack", lastTab: "arrow-right" })
+        palette: "command", split: "columns-2", nextPane: "square-split-horizontal", groupTab: "folder-plus", reader: "book-open-text", translate: "languages", assistant: "sparkles", sessions: "square-stack", readLater: "book-open", extensions: "puzzle", searchTabs: "layers", captureArea: "camera", capturePage: "image", lastTab: "arrow-right" })
     function labelOf(action) { return Shortcuts.list().find(c => c.action === action)?.label ?? action; }
-    function isOn(action) { return action === "reader" ? !!currentTab?.reading : action === "split" ? split.includes(currentId) : action === "assistant" ? assistantOpen : currentTab?.pageName === action; }
+    function isOn(action) { return action === "reader" ? !!currentTab?.reading : action === "split" ? split.includes(currentId) : action === "assistant" ? assistantOpen : action === "readLater" ? (Library.readingRevision, !!currentTab && !currentTab.internal && Library.isInReading(currentTab.url)) : action === "extensions" ? currentTab?.pagePart === "extensions" : action === "settings" ? currentTab?.pageName === "settings" && currentTab.pagePart !== "extensions" : currentTab?.pageName === action; }
 
     // Through the view, which may still wait for an answer.
     function calmly(id, act) { if (views[id]) views[id].whenQuiet(act); else act(); }
@@ -147,6 +153,12 @@ ApplicationWindow {
     function sleepTab(id) {
         views[id]?.considerSuspension(true, why => { if (why) toast(qsTr("This tab stays awake: %1").arg(why), "info"); });
     }
+    function wakeTab(id) { tabs.set(id, "state", "active"); if (views[id]?.view) views[id].view.lifecycleState = WebEngineView.LifecycleState.Active; }
+    function readLater() {
+        if (!currentTab || currentTab.internal) return;
+        if (Library.isInReading(currentTab.url)) { Library.removeReading(currentTab.url); toast(qsTr("Taken off the reading list"), "info"); }
+        else { Library.addReading(currentTab.url, currentTab.title); toast(qsTr("Kept for later"), "good", qsTr("Show"), () => openPage("reading")); }
+    }
     function sleepOthers() { for (const id in views) if (Number(id) !== currentId) views[id].considerSuspension(true); }
     function openDevTools() {
         if (!Prefs.developerTools || !currentTab?.view) return;
@@ -195,7 +207,7 @@ ApplicationWindow {
         newTab: () => newTab(), closeTab: () => closeTab(currentId), reopenTab: () => { if (!tabs.reopenClosed()) toast(qsTr("There is no closed tab to reopen"), "info"); },
         duplicateTab: () => tabs.duplicate(currentId), nextTab: () => tabs.step(1), previousTab: () => tabs.step(-1), lastTab: () => tabs.activateAt(-1),
         newWindow: () => App.openWindow(), privateWindow: () => App.openWindow(true), fullscreen: () => toggleFullscreen(),
-        palette: () => { palette.active = true; palette.item.show(); }, split: () => toggleSplit(), nextPane: () => nextPane(), groupTab: () => askGroup(currentId), tabLayout: () => Prefs.set("tabLayout", Prefs.tabLayout === "top" ? "side" : "top"),
+        palette: () => { palette.active = true; palette.item.show(); }, searchTabs: () => { palette.active = true; palette.item.show("", true); }, readLater: () => readLater(), captureArea: () => capture.area_(), capturePage: () => capture.whole(), extensions: () => openPage("settings/extensions"), split: () => toggleSplit(), nextPane: () => nextPane(), groupTab: () => askGroup(currentId), tabLayout: () => Prefs.set("tabLayout", Prefs.tabLayout === "top" ? "side" : "top"),
         reader: () => currentTab?.toggleReader(), translate: () => translate(), assistant: () => assistantOpen = !assistantOpen, sessions: () => openPage("settings/sessions"),
         toggleSidebar: () => Prefs.set("sidebarCollapsed", !Prefs.sidebarCollapsed), nextWorkspace: () => stepSpace(1), previousWorkspace: () => stepSpace(-1), quit: () => App.quit(),
         address: () => addressBar.edit(), back: () => currentTab?.goBack(), forward: () => currentTab?.goForward(), reload: () => reload(false), hardReload: () => reload(true), home: () => goHome(),
@@ -220,22 +232,15 @@ ApplicationWindow {
     Shortcut { sequence: "Escape"; enabled: win.pageFullscreen || find.visible || (win.currentTab?.loading ?? false); onActivated: win.pageFullscreen ? win.toggleFullscreen() : find.visible ? find.close() : win.stop() }
 
     // ---- look -----------------------------------------------------------------------------
-    background: Rectangle {
-        color: Theme.chrome
-        // A breath of the accent in the corner, no more.
-        Rectangle {
-            anchors.fill: parent
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0; color: Qt.alpha(Theme.accent, Theme.dark ? 0.10 : 0.08) }
-                GradientStop { position: 0.35; color: Qt.alpha(Theme.accentCool, 0.02) }
-                GradientStop { position: 1; color: "transparent" }
-            }
-        }
-    }
+    // Where the desktop draws no title bar, or one that would not match, AETHER brings its own controls.
+    readonly property bool ownFrame: Prefs.windowControls === "show" || Prefs.windowControls === "auto" && !App.tilingDesktop && Qt.platform.os !== "osx"
+    flags: ownFrame ? Qt.Window | Qt.FramelessWindowHint : Qt.Window
+    readonly property bool rounded: ownFrame && visibility === Window.Windowed
+    function toggleMaximized() { if (visibility === Window.Maximized) showNormal(); else showMaximized(); }
+    background: Backdrop { radius: win.rounded ? 14 : 0 }
     readonly property bool bare: pageFullscreen
     // Made when first needed, so they do not slow down the start.
-    Loader { id: strip; visible: !win.bare && Prefs.tabLayout === "top"; active: visible || item !== null; width: parent.width; sourceComponent: TabStrip { win: win } }
+    Loader { id: strip; visible: !win.bare && Prefs.tabLayout === "top"; active: visible || item !== null; width: parent.width; sourceComponent: TabStrip { win: win; keep: win.ownFrame ? 110 : 0 } }
     readonly property int stripHeight: strip.visible ? strip.height : 0
     Sidebar { id: side; win: win; visible: !win.bare; y: win.stripHeight; height: parent.height - y }
 
@@ -243,47 +248,67 @@ ApplicationWindow {
         id: toolbar
         visible: !win.bare
         anchors { left: side.right; right: parent.right }
-        y: win.stripHeight; height: 52
+        y: win.stripHeight; height: 56
+        readonly property bool tight: width < 760
         Row {
             id: left
-            x: 2; anchors.verticalCenter: parent.verticalCenter; spacing: 2
-            IconButton { iconName: Prefs.sidebarCollapsed ? "panel-left" : "panel-left-close"; tip: qsTr("Sidebar"); onClicked: win.commands.toggleSidebar() }
-            IconButton { iconName: "arrow-left"; tip: qsTr("Back"); enabled: win.currentTab?.canGoBack ?? false; onClicked: win.commands.back() }
-            IconButton { iconName: "arrow-right"; tip: qsTr("Forward"); enabled: win.currentTab?.canGoForward ?? false; onClicked: win.commands.forward() }
-            IconButton {
-                readonly property bool busy: win.currentTab?.loading ?? false
-                iconName: busy ? "x" : "rotate-cw"; tip: busy ? qsTr("Stop") : qsTr("Reload"); enabled: !!win.currentTab && !win.currentTab.internal
-                onClicked: busy ? win.stop() : win.reload(false)
+            x: 4; anchors.verticalCenter: parent.verticalCenter; spacing: 6
+            IconButton { visible: side.compact; anchors.verticalCenter: parent.verticalCenter; width: 34; height: 34; iconName: "panel-left"; tip: qsTr("Sidebar"); onClicked: win.commands.toggleSidebar() }
+            AGlass {
+                width: ways.width + 6; height: 38; radius: Theme.radius + 1; flat: true
+                Row {
+                    id: ways
+                    x: 3; y: 3
+                    IconButton { iconName: "arrow-left"; tip: qsTr("Back"); enabled: win.currentTab?.canGoBack ?? false; onClicked: win.commands.back() }
+                    IconButton { iconName: "arrow-right"; tip: qsTr("Forward"); enabled: win.currentTab?.canGoForward ?? false; onClicked: win.commands.forward() }
+                    IconButton {
+                        readonly property bool busy: win.currentTab?.loading ?? false
+                        iconName: busy ? "x" : "rotate-cw"; tip: busy ? qsTr("Stop") : qsTr("Reload"); enabled: !!win.currentTab && !win.currentTab.internal
+                        onClicked: busy ? win.stop() : win.reload(false)
+                    }
+                }
             }
         }
         AddressBar {
             id: addressBar
             win: win
             anchors.verticalCenter: parent.verticalCenter
-            width: Math.min(820, parent.width - left.width - right.width - 40)
-            x: Math.max(left.width + 12, Math.min((parent.width - width) / 2, parent.width - right.width - width - 16))
+            readonly property real room: parent.width - left.x - left.width - right.width - 34
+            width: Math.min(780, room)
+            x: Math.max(left.x + left.width + 10, Math.min((parent.width - width) / 2, parent.width - right.width - width - 20))
         }
         Row {
             id: right
             anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter } spacing: 2
             Repeater {
-                model: Prefs.toolbarItems
+                model: toolbar.tight ? [] : Prefs.toolbarItems
                 IconButton {
                     required property string modelData
+                    width: 34; height: 34
                     iconName: win.icons[modelData] ?? "command"
                     tip: win.labelOf(modelData) + (Shortcuts.sequence(modelData) ? "  " + Shortcuts.sequence(modelData) : "")
                     active: win.isOn(modelData)
                     onClicked: win.commands[modelData]?.()
                 }
             }
-            IconButton { id: menuButton; iconName: "ellipsis-vertical"; tip: qsTr("Menu"); onClicked: win.showMainMenu(menuButton) }
+            IconButton { // only while something is on its way
+                visible: Downloads.active > 0
+                width: 34; height: 34; iconName: "download"; active: true; tip: qsTr("%1 downloads running").arg(Downloads.active); onClicked: win.openPage("downloads")
+                Rectangle { height: 2; radius: 1; color: Theme.accent; x: 7; y: parent.height - 5; width: (parent.width - 14) * Math.max(0.08, Downloads.progress) }
+            }
+            IconButton { id: menuButton; width: 34; height: 34; iconName: "ellipsis"; tip: qsTr("Menu"); onClicked: win.showMainMenu(menuButton) }
+            Item { visible: controls.active; width: 6; height: 1 }
+            Loader { id: controls; active: win.ownFrame && win.stripHeight === 0; visible: active; anchors.verticalCenter: parent.verticalCenter; sourceComponent: WindowControls { win: win } }
         }
         DragHandler { target: null; onActiveChanged: if (active) win.startSystemMove() }
-        TapHandler { onDoubleTapped: win.visibility === Window.Maximized ? win.showNormal() : win.showMaximized() }
+        TapHandler { onDoubleTapped: win.toggleMaximized() }
         z: -1
     }
+    Loader { active: win.ownFrame && win.stripHeight > 0 && !win.bare; anchors { right: parent.right; rightMargin: 10 } y: 8; sourceComponent: WindowControls { win: win } }
+    Loader { active: win.rounded; anchors.fill: parent; z: 90; sourceComponent: FrameEdges { win: win } }
 
     // ---- pages ----------------------------------------------------------------------------------
+    RectangularShadow { visible: !win.bare; anchors.fill: pageArea; radius: Theme.radiusSheet; blur: 30; offset.y: 6; color: Qt.alpha("#000000", Theme.dark ? 0.42 : 0.16) }
     Item {
         id: pageArea
         anchors { fill: parent; leftMargin: win.bare ? 0 : side.width; topMargin: win.bare ? 0 : toolbar.y + toolbar.height; rightMargin: win.bare ? 0 : assistant.visible ? assistant.width + 16 : 8; bottomMargin: win.bare ? 0 : 8 }
@@ -314,8 +339,10 @@ ApplicationWindow {
         anchors { right: parent.right; rightMargin: 8; top: pageArea.top; bottom: pageArea.bottom }
         sourceComponent: AssistantPanel { win: win }
     }
-    PageCorners { visible: !win.bare; anchors.fill: pageArea; radius: 12; color: Qt.rgba(Theme.chrome.r, Theme.chrome.g, Theme.chrome.b, 1) }
-    Rectangle { visible: !win.bare; anchors.fill: pageArea; radius: 12; color: "transparent"; border.color: Theme.line }
+    PageCorners { visible: !win.bare; anchors.fill: pageArea; radius: Theme.radiusSheet; color: Theme.chrome }
+    Rectangle { visible: !win.bare; anchors.fill: pageArea; radius: Theme.radiusSheet; color: "transparent"; border.color: Theme.lineStrong }
+    Capture { id: capture; win: win; anchors.fill: pageArea; z: 40 }
+    TabPreview { id: preview; win: win }
 
     FindBar { id: find; win: win; anchors { top: pageArea.top; right: pageArea.right; margins: 12 } }
     Rectangle { // address of the link under the pointer
@@ -340,7 +367,7 @@ ApplicationWindow {
     function keysOf(action) { return Shortcuts.sequence(action); }
     function showMainMenu(anchor) {
         const web = !!currentTab?.view;
-        popUp(anchor, anchor.width - 248, anchor.height + 6, [
+        popUp(anchor, anchor.width - 268, anchor.height + 8, [
             { text: qsTr("New tab"), icon: "plus", keys: keysOf("newTab"), run: commands.newTab },
             { text: qsTr("New window"), icon: "square", keys: keysOf("newWindow"), run: commands.newWindow },
             { text: qsTr("New private window"), icon: "venetian-mask", keys: keysOf("privateWindow"), run: commands.privateWindow },
@@ -353,6 +380,8 @@ ApplicationWindow {
             { text: qsTr("Zoom in"), icon: "zoom-in", keys: keysOf("zoomIn"), enabled: web, run: commands.zoomIn },
             { text: qsTr("Zoom out"), icon: "zoom-out", keys: keysOf("zoomOut"), enabled: web, run: commands.zoomOut },
             { text: qsTr("Save as PDF"), icon: "printer", keys: keysOf("savePdf"), enabled: web, run: commands.savePdf },
+            { text: qsTr("Picture of an area"), icon: "camera", keys: keysOf("captureArea"), run: commands.captureArea },
+            { text: qsTr("Picture of the whole page"), icon: "image", keys: keysOf("capturePage"), enabled: web, run: commands.capturePage },
             { text: qsTr("Full screen"), icon: "maximize", keys: keysOf("fullscreen"), run: commands.fullscreen },
             Prefs.developerTools ? { text: qsTr("Developer tools"), icon: "code-xml", keys: keysOf("devTools"), enabled: web, run: commands.devTools } : undefined, null,
             { text: qsTr("Downloads"), icon: "download", keys: keysOf("downloads"), run: commands.downloads },

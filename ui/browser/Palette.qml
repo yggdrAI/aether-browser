@@ -15,18 +15,19 @@ APopup {
     property int at: 0
     parent: Overlay.overlay
     x: Math.round((parent.width - width) / 2); y: Math.round(parent.height * 0.14)
-    width: Math.min(620, parent.width - 40)
+    width: Math.min(660, parent.width - 40); padding: 10
     modal: true; focus: true
-    Overlay.modal: Rectangle { color: "transparent" }
+    Overlay.modal: Rectangle { color: Qt.alpha(Theme.scrim, 0.35) }
 
-    function show(text) { field.text = text ?? ""; look(); open(); field.forceActiveFocus(); }
+    property bool onlyTabs: false
+    function show(text, tabsOnly) { onlyTabs = tabsOnly ?? false; field.text = text ?? ""; look(); open(); field.forceActiveFocus(); }
     function matches(text, words) { const t = text.toLowerCase(); return words.every(w => t.includes(w)); }
     // Earlier and whole-word matches first.
     function rank(text, words) { const t = text.toLowerCase(); return words.reduce((s, w) => { const i = t.indexOf(w); return s + (i === 0 ? 0 : t[i - 1] === " " ? 2 : 5); }, 0); }
     function look() {
         const words = field.text.trim().toLowerCase().split(/\s+/).filter(Boolean), found = [];
         const add = (kind, icon, title, note, run) => found.push({ kind, icon, title, note, run, order: rank(title, words) });
-        for (const c of Shortcuts.list()) if (c.action !== "palette" && matches(c.label, words)) add(0, win.icons[c.action] ?? "command", c.label, c.keys, () => win.commands[c.action]());
+        if (!onlyTabs) for (const c of Shortcuts.list()) if (c.action !== "palette" && matches(c.label, words)) add(0, win.icons[c.action] ?? "command", c.label, c.keys, () => win.commands[c.action]());
         const tabs = win.tabs;
         for (let i = 0; i < Workspaces.count; ++i) {
             const space = Workspaces.get(Workspaces.idAt(i));
@@ -35,7 +36,7 @@ APopup {
                 if (id !== tabs.current && matches(title + " " + tabs.get(id, "url"), words)) add(1, "layers", title, qsTr("Open tab in %1").arg(space.name), () => tabs.setCurrent(id));
             }
         }
-        if (words.length) {
+        if (words.length && !onlyTabs) {
             for (const s of SettingsIndex.entries) if (matches(s.label, words)) add(2, "settings", s.label, qsTr("Setting"), () => win.showSetting(s.file, s.label));
             for (const s of Library.suggest(field.text, tabs.workspace, 6)) add(3, s.kind === "bookmark" ? "bookmark" : "clock", s.title || s.url, Theme.bareHost(s.url), () => win.openTab(s.url));
         }
@@ -50,8 +51,8 @@ APopup {
         spacing: 6
         AField {
             id: field
-            width: parent.width; height: 42; iconName: "search"
-            placeholderText: qsTr("Commands, tabs, settings, history")
+            width: parent.width; height: 46; iconName: "search"
+            placeholderText: palette.onlyTabs ? qsTr("Search the open tabs") : qsTr("Commands, tabs, settings, history")
             onTextEdited: palette.look()
             Keys.onDownPressed: palette.at = Math.min(palette.hits.length - 1, palette.at + 1)
             Keys.onUpPressed: palette.at = Math.max(0, palette.at - 1)
@@ -59,7 +60,7 @@ APopup {
         }
         ListView {
             id: list
-            width: parent.width; height: Math.min(contentHeight, 9 * 38)
+            width: parent.width; height: Math.min(contentHeight, 9 * 42)
             clip: true
             model: palette.hits
             currentIndex: palette.at
@@ -68,7 +69,7 @@ APopup {
                 id: hit
                 required property var modelData
                 required property int index
-                width: list.width; height: 38; radius: Theme.radiusSmall
+                width: list.width; height: 42; radius: Theme.radius
                 color: palette.at === index ? Theme.accentSoft : "transparent"
                 AIcon { x: 11; anchors.verticalCenter: parent.verticalCenter; size: 15; name: hit.modelData.icon; color: palette.at === hit.index ? Theme.accentText : Theme.textMuted }
                 AText { x: 38; width: parent.width - x - note.width - 24; height: parent.height; text: hit.modelData.title }
