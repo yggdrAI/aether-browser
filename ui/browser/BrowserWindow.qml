@@ -45,12 +45,17 @@ ApplicationWindow {
     // ---- tabs --------------------------------------------------------------------
     function register(id, item) { views[id] = item; if (id === currentId) currentTab = item; }
     function unregister(id) { if (split.includes(id)) split = []; if (currentTab === views[id]) currentTab = null; delete views[id]; delete thumbs[id]; }
-    onCurrentIdChanged: { preview.show(null); capture.picture = null; currentTab = views[currentId] ?? null; find.close(); sitePanel.close(); }
+    onCurrentIdChanged: { preview?.show(null); if (capture) capture.picture = null; currentTab = views[currentId] ?? null; find.close(); sitePanel?.close(); }
 
     // ---- previews -----------------------------------------------------------------
     property var thumbs: ({})            // tabId -> picture, for the preview at the pointer
     function keepThumb(id, picture) { thumbs[id] = picture; }
-    function peek(item) { preview.show(item && item.tabId !== currentId ? item : null); }
+    // Made when they are first needed, which keeps the start short.
+    readonly property var preview: previewLoader.item
+    readonly property var capture: captureLoader.item
+    readonly property var sitePanel: siteLoader.item
+    function ready(loader) { loader.active = true; return loader.item; }
+    function peek(item) { if (item || preview) ready(previewLoader).show(item && item.tabId !== currentId ? item : null); }
 
     function openTab(url, background, after) {
         const id = browser.open(url, !background, after ?? 0);
@@ -171,7 +176,7 @@ ApplicationWindow {
     }
     function toast(text, kind, action, run) { toasts.show(text, kind, action, run); }
     function showZoom(f) { toast(qsTr("Zoom %1 %").arg(Math.round(f * 100)), "info"); }
-    function toggleSitePanel() { if (sitePanel.opened) sitePanel.close(); else if (currentTab && !currentTab.internal) sitePanel.open(); }
+    function toggleSitePanel() { if (sitePanel?.opened) sitePanel.close(); else if (currentTab && !currentTab.internal) ready(siteLoader).open(); }
     function permissionIcon(kind) {
         return ({ Camera: "camera", Microphone: "mic", Location: "map-pin", Notifications: "bell", Screen: "monitor", Clipboard: "clipboard", Fonts: "type", Pointer: "mouse-pointer" })[kind] ?? "info";
     }
@@ -207,7 +212,7 @@ ApplicationWindow {
         newTab: () => newTab(), closeTab: () => closeTab(currentId), reopenTab: () => { if (!tabs.reopenClosed()) toast(qsTr("There is no closed tab to reopen"), "info"); },
         duplicateTab: () => tabs.duplicate(currentId), nextTab: () => tabs.step(1), previousTab: () => tabs.step(-1), lastTab: () => tabs.activateAt(-1),
         newWindow: () => App.openWindow(), privateWindow: () => App.openWindow(true), fullscreen: () => toggleFullscreen(),
-        palette: () => { palette.active = true; palette.item.show(); }, searchTabs: () => { palette.active = true; palette.item.show("", true); }, readLater: () => readLater(), captureArea: () => capture.area_(), capturePage: () => capture.whole(), extensions: () => openPage("settings/extensions"), split: () => toggleSplit(), nextPane: () => nextPane(), groupTab: () => askGroup(currentId), tabLayout: () => Prefs.set("tabLayout", Prefs.tabLayout === "top" ? "side" : "top"),
+        palette: () => { palette.active = true; palette.item.show(); }, searchTabs: () => { palette.active = true; palette.item.show("", true); }, readLater: () => readLater(), captureArea: () => ready(captureLoader).area_(), capturePage: () => ready(captureLoader).whole(), extensions: () => openPage("settings/extensions"), split: () => toggleSplit(), nextPane: () => nextPane(), groupTab: () => askGroup(currentId), tabLayout: () => Prefs.set("tabLayout", Prefs.tabLayout === "top" ? "side" : "top"),
         reader: () => currentTab?.toggleReader(), translate: () => translate(), assistant: () => assistantOpen = !assistantOpen, sessions: () => openPage("settings/sessions"),
         toggleSidebar: () => Prefs.set("sidebarCollapsed", !Prefs.sidebarCollapsed), nextWorkspace: () => stepSpace(1), previousWorkspace: () => stepSpace(-1), quit: () => App.quit(),
         address: () => addressBar.edit(), back: () => currentTab?.goBack(), forward: () => currentTab?.goForward(), reload: () => reload(false), hardReload: () => reload(true), home: () => goHome(),
@@ -341,8 +346,8 @@ ApplicationWindow {
     }
     PageCorners { visible: !win.bare; anchors.fill: pageArea; radius: Theme.radiusSheet; color: Theme.chrome }
     Rectangle { visible: !win.bare; anchors.fill: pageArea; radius: Theme.radiusSheet; color: "transparent"; border.color: Theme.lineStrong }
-    Capture { id: capture; win: win; anchors.fill: pageArea; z: 40 }
-    TabPreview { id: preview; win: win }
+    Loader { id: captureLoader; active: false; anchors.fill: pageArea; z: 40; sourceComponent: Capture { win: win } }
+    Loader { id: previewLoader; active: false; anchors.fill: parent; z: 50; sourceComponent: Item { function show(row) { card.show(row); } TabPreview { id: card; win: win } } }
 
     FindBar { id: find; win: win; anchors { top: pageArea.top; right: pageArea.right; margins: 12 } }
     Rectangle { // address of the link under the pointer
@@ -356,7 +361,7 @@ ApplicationWindow {
     Loader { id: palette; active: false; sourceComponent: Palette { win: win } }
     Toasts { id: toasts; width: pageArea.width; anchors { bottom: pageArea.bottom; bottomMargin: 22; horizontalCenter: pageArea.horizontalCenter } }
 
-    SitePanel { id: sitePanel; win: win; parent: pageArea; x: Math.min(pageArea.width - width - 8, addressBar.x + addressBar.width - width); y: 4 }
+    Loader { id: siteLoader; active: false; sourceComponent: SitePanel { win: win; parent: pageArea; x: Math.min(pageArea.width - width - 8, addressBar.x + addressBar.width - width); y: 4 } }
 
     // ---- menus --------------------------------------------------------------------------------------
     AMenu { id: menu }

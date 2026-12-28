@@ -281,7 +281,11 @@ void ResourceMonitor::sample()
         m_processes.append(p);
     }
     m_lastBusy = busy;
-    sampleGpu(seconds);
+    // Looks at every open file of every process, so only while the performance page is open.
+    if (!m_watchers.isEmpty() && m_watchers.firstKey() <= 2000)
+        sampleGpu(seconds);
+    else
+        m_gpu = -1;
     std::sort(m_processes.begin(), m_processes.end(),
               [](const Process &a, const Process &b) { return a.memory > b.memory; });
     m_available = freeMemory();

@@ -242,7 +242,7 @@ Item {
             contentItem: Item {
                 Rectangle { // share of the computer's memory
                     x: 6; width: 46; height: 3; radius: 2; color: Theme.pressed; anchors.verticalCenter: parent.verticalCenter
-                    Rectangle { height: 3; radius: 2; color: Theme.accent; width: parent.width * Math.min(1, Resources.memory / Math.max(1, Resources.systemMemory)); Behavior on width { NumberAnimation { duration: Theme.slow } } }
+                    Rectangle { height: 3; radius: 2; color: Theme.accent; width: parent.width * Math.min(1, Resources.memory / Math.max(1, Resources.systemMemory)) }
                 }
                 AText { x: 60; height: parent.height; font.pixelSize: Theme.tiny; color: chip.hovered ? Theme.text : Theme.textFaint; text: Resources.memory > 0 ? Theme.bytes(Resources.memory) : "…" }
                 AText { anchors { right: parent.right; rightMargin: 6 } height: parent.height; font.pixelSize: Theme.tiny; color: chip.hovered ? Theme.text : Theme.textFaint; text: qsTr("CPU %1 %").arg(Resources.cpu.toFixed(1)) }
