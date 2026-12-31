@@ -17,7 +17,7 @@ crate-type = ["staticlib", "rlib"]
 # thread and then handed to the UI thread, so they have to be Send.
 adblock = { version = "0.14", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling"] }
 serde_json = "1"
-base64 = "0.22"
+base64 = "0.23"
 
 [profile.release]
 lto = "thin"
