@@ -15,15 +15,20 @@ Version 0.3.0 is an early release: usable, tested on one computer (Linux), not y
 - **Browsing:** tabs at the side or on top, tab groups, split view, session restore with each tab's history, saved sessions, bookmarks, history, downloads, reader view, find, zoom, private windows, profiles, search keywords (`!w black holes`)
 - **Command palette** (Ctrl+K): commands, tabs, settings, bookmarks and history in one field; all shortcuts can be changed
 - **AETHER Shield:** blocks ads, trackers, dangerous sites, pop-ups and redirects with EasyList, EasyPrivacy, uBlock Origin's and your own lists; hides leftover ad spaces and removes tracking codes from links
-- **Script control:** allow or block single domains per site, for now or for good, and “Fix site” when a page breaks
+- **Script control:** allow or block single domains per site, for now or for good, remove parts of a page by pointing at them, block single script files, and “Fix site” when a page breaks
+- **Sites and media:** settings for YouTube, X, ChatGPT, Claude and Gemini; a media panel with speed, amplifier, picture settings and repeating a part
+- **Control:** limits for memory and processor, and web apps that stay open beside the page
+- **Private windows** that know nothing of each other, hide when you look away, and close by themselves if wanted
 - **Workspaces:** groups of tabs with their own bookmarks, accent, shield level and, if wanted, a separate profile
 - **Performance:** encrypted DNS that avoids slow routers, HTTP/3, unused tabs pause and later sleep
 - **Privacy:** HTTPS first, no third-party cookies, tracker cookies deleted hourly, less fingerprinting, Global Privacy Control, per-site permissions, no telemetry
-- **Yours:** accent, background, glass, corners, text size, high contrast, contents of toolbar, sidebar and menus; settings have a search
-- **Passwords** and your details for forms in the secret store of your desktop; **import** of bookmarks and history from Brave, Chrome, Chromium, Edge, Vivaldi and Firefox
+- **Yours:** colours and background that follow your wallpaper, 19 looks, arrangement of the window, new tab page, accent, background, frosted glass, corners, typeface, text size, high contrast, contents of toolbar, sidebar and menus; settings have a search
+- **Passwords** and your details for forms in the secret store of your desktop; **import** of bookmarks, history, passwords and sign-ins from Brave, Chrome, Edge, Opera, Vivaldi, Firefox, Zen and others
 - **Assistant,** off until you set one up: Claude, or any OpenAI-compatible server including one on this computer
 
 ## Install
+
+Android 9 and newer — see [the mobile port, APK build and GitHub updates](android/README.md).
 
 Arch and CachyOS:
 
@@ -72,10 +77,12 @@ more. There is no comparison with other browsers, because none was measured.
 
 - **No DRM video.** Netflix, Spotify's web player and similar services need Widevine, which is not included.
 - **Extensions** only in part: from a file or folder, without a store or updates. Content scripts are tested; much else may not work.
+- **Import:** passwords of Firefox and its relatives only through the file they export. Some sites, such as Google, ask you to sign in again.
+- **Memory and processor limits** act on background tabs only. There is no limit for the network; the engine offers none.
 - **No picture-in-picture** (this build of Qt WebEngine has it switched off), no sync, no interface for passkeys.
 - **Inline scripts** cannot be blocked one by one, only all JavaScript of a site.
 - **YouTube:** no ads in the four commercial videos played in a test, but YouTube makes such videos wait 15 to 20 seconds. Switching the Shield off for the site ends the wait and brings the ads back. YouTube changes often; this can stop working any day.
-- Fingerprinting protection changes canvas, audio, graphics and hardware values. It makes recognition harder, not impossible.
+- Fingerprinting protection changes canvas, audio, graphics and hardware values. It makes recognition harder, not impossible. X (x.com, twitter.com) gets the real values, since altered ones can make it refuse a sign-in.
 - Windows and macOS: not built or tested.
 - A workspace's shield level applies per site: with one site open in two workspaces of different levels, the one that navigated last counts.
 - Typed text is recognised in ordinary form fields; unusual editors may not keep a tab awake.

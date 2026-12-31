@@ -15,6 +15,7 @@ APage {
     readonly property var names: ({ malware: qsTr("Dangerous sites"), ads: qsTr("Advertising"), trackers: qsTr("Trackers"), social: qsTr("Social tracking"), scripts: qsTr("Scripts by policy"), rules: qsTr("Your site rules"), custom: qsTr("Your filter rules"), popups: qsTr("Pop-ups"), redirects: qsTr("Redirects") })
 
     ASegments {
+        width: Math.min(implicitWidth, parent.width)
         value: page.part
         options: [{ value: "overview", label: qsTr("Overview"), icon: "activity" }, { value: "sites", label: qsTr("Sites"), icon: "sliders-horizontal" }, { value: "lists", label: qsTr("Filter lists"), icon: "list-filter" }, { value: "rules", label: qsTr("Own rules"), icon: "pencil" }, { value: "log", label: qsTr("Activity"), icon: "layers" }]
         onPicked: v => page.show(v)
@@ -28,37 +29,53 @@ APage {
         id: overview
         Column {
             spacing: Theme.gap4
-            readonly property var t: Shield.totals
+            // One instrument: how much, on which days, and what it was.
+            AGlass {
+                id: panel
+                readonly property bool any: Shield.totals.blocked > 0
+                width: parent.width; height: dash.height + 56; radius: Theme.radiusLarge + 4
+                readonly property var parts: {
+                    const n = Shield.totals, seen = n.trackers + n.social, named = n.ads + seen + n.scripts;
+                    return [{ label: qsTr("Advertising"), value: n.ads, color: Theme.series[0] }, { label: qsTr("Trackers"), value: seen, color: Theme.series[1] },
+                        { label: qsTr("Scripts"), value: n.scripts, color: Theme.series[2] }, { label: qsTr("Other"), value: Math.max(0, n.blocked - named), color: Theme.series[3] }].filter(p => p.value > 0);
+                }
+                Column {
+                    id: dash
+                    x: 28; y: 28; width: parent.width - 56; spacing: 24
+                    Item {
+                        width: parent.width; height: page.narrow ? 150 : 96
+                        Figure { width: parent.width * 0.45; big: true; passive: true; label: qsTr("Requests blocked"); value: Theme.number(Shield.totals.blocked); note: qsTr("%1 since the start").arg(Theme.number(Shield.session.blocked)) }
+                        Column {
+                            x: page.narrow ? 0 : parent.width - width; y: page.narrow ? 104 : 0; width: page.narrow ? parent.width : Math.min(420, parent.width * 0.5); spacing: 10
+                            ASegments { x: page.narrow ? 0 : parent.width - width; value: Prefs.shieldLevel; options: [{ value: "off", label: qsTr("Off") }, { value: "standard", label: qsTr("Standard") }, { value: "strict", label: qsTr("Strict") }]; onPicked: v => Prefs.set("shieldLevel", v) }
+                            AText {
+                                visible: !page.narrow; width: parent.width; horizontalAlignment: Text.AlignRight; wrapMode: Text.Wrap; elide: Text.ElideNone; font.pixelSize: Theme.small; color: Theme.textFaint
+                                text: Prefs.shieldLevel === "off" ? qsTr("Nothing is filtered, except on sites with a rule of their own.") : Prefs.shieldLevel === "strict" ? qsTr("Also stops every third-party script. Many sites need some of them: allow those in the site panel.") : qsTr("Stops ads, trackers and social buttons. Works with nearly every site.")
+                            }
+                        }
+                    }
+                    AText { visible: !panel.any; width: parent.width; wrapMode: Text.Wrap; color: Theme.textFaint; text: qsTr("Days, reasons and addresses appear here with the first blocked request.") }
+                    DayBars { visible: panel.any; width: parent.width; height: 170; values: Shield.revision, Shield.daily(14) }
+                    PartsBar { visible: panel.parts.length > 0; width: parent.width; parts: panel.parts; format: v => Theme.number(v) }
+                }
+            }
             Flow {
-                width: parent.width; spacing: Theme.gap3
-                readonly property int columns: width < 760 ? 2 : 4
-                readonly property real cell: Math.floor((width - (columns - 1) * spacing) / columns)
-                StatTile { width: parent.cell; iconName: "shield-check"; label: qsTr("Blocked in total"); value: Theme.number(Shield.totals.blocked); note: qsTr("%1 this session").arg(Theme.number(Shield.session.blocked)) }
-                StatTile { width: parent.cell; iconName: "ban"; label: qsTr("Advertising"); value: Theme.number(Shield.totals.ads); note: qsTr("%1 this session").arg(Theme.number(Shield.session.ads)) }
-                StatTile { width: parent.cell; iconName: "eye-off"; label: qsTr("Trackers"); value: Theme.number(Shield.totals.trackers + Shield.totals.social); note: qsTr("%1 this session").arg(Theme.number(Shield.session.trackers + Shield.session.social)) }
-                StatTile { width: parent.cell; iconName: "file-code"; label: qsTr("Scripts"); value: Theme.number(Shield.totals.scripts); note: qsTr("stopped by script policy") }
-            }
-            ACard {
-                width: parent.width; title: qsTr("Protection for all sites")
-                ASettingRow {
-                    label: qsTr("Level")
-                    note: Prefs.shieldLevel === "off" ? qsTr("Nothing is filtered, except on sites with a rule of their own.") : Prefs.shieldLevel === "strict" ? qsTr("Also stops every third-party script. Many sites need some of them: allow those in the site panel.") : qsTr("Stops ads, trackers and social buttons. Works with nearly every site.")
-                    ASegments { value: Prefs.shieldLevel; options: [{ value: "off", label: qsTr("Off") }, { value: "standard", label: qsTr("Standard") }, { value: "strict", label: qsTr("Strict") }]; onPicked: v => Prefs.set("shieldLevel", v) }
-                }
-            }
-            Row {
-                width: parent.width; spacing: Theme.gap4
-                ACard { width: (parent.width - parent.spacing) / 2; height: 250; title: qsTr("Blocked per day"); note: qsTr("Last 14 days"); DayBars { width: parent.width; height: 160; values: Shield.revision, Shield.daily(14) } }
-                ACard {
-                    width: (parent.width - parent.spacing) / 2; height: 250; title: qsTr("Why requests were blocked"); note: qsTr("In total")
-                    BarList { width: parent.width; labelWidth: 130; spacing: 0; rows: ["ads", "trackers", "social", "scripts", "rules", "custom", "popups", "malware"].map(k => ({ label: page.names[k], value: Shield.totals[k] })).slice(0, 8) }
-                }
-            }
-            ACard {
-                width: parent.width; title: qsTr("Most blocked in this session")
+                id: pair
+                visible: panel.any; width: parent.width; spacing: Theme.gap4
+                readonly property real cell: page.narrow ? width : Math.floor((width - spacing) / 2)
                 readonly property var hosts: Shield.revision, Shield.topBlocked(8)
-                BarList { visible: parent.parent.hosts.length > 0; width: parent.width; labelWidth: 260; rows: parent.parent.hosts.map(h => ({ label: h.host, value: h.count })) }
-                AText { visible: !parent.parent.hosts.length; text: qsTr("Nothing blocked yet."); color: Theme.textFaint }
+                ACard {
+                    id: reasons
+                    width: pair.cell; title: qsTr("Reasons"); note: qsTr("In total")
+                    readonly property var rows: ["ads", "trackers", "social", "scripts", "rules", "custom", "popups", "redirects", "malware"].map(k => ({ label: page.names[k], value: Shield.totals[k] ?? 0 })).filter(r => r.value > 0)
+                    BarList { visible: reasons.rows.length > 0; width: parent.width; labelWidth: 130; rows: reasons.rows }
+                    AText { visible: !reasons.rows.length; text: qsTr("Nothing blocked yet."); color: Theme.textFaint }
+                }
+                ACard {
+                    width: pair.cell; title: qsTr("Most blocked"); note: qsTr("Since the start")
+                    BarList { visible: pair.hosts.length > 0; width: parent.width; labelWidth: Math.min(200, parent.width * 0.5); rows: pair.hosts.map(h => ({ label: h.host, value: h.count })) }
+                    AText { visible: !pair.hosts.length; text: qsTr("Nothing blocked yet."); color: Theme.textFaint }
+                }
             }
             ACard {
                 width: parent.width; title: qsTr("What the Shield cannot do")
@@ -70,29 +87,41 @@ APage {
     Component {
         id: sites
         Column {
+            id: siteRules
             spacing: Theme.gap4
             readonly property var rules: SiteRules.revision, SiteRules.list()
             ACard {
                 width: parent.width; title: qsTr("Rules for sites"); note: qsTr("Made in the site panel, the shield in the address bar. The most specific rule wins. Temporary rules end when AETHER closes.")
-                AText { visible: !parent.parent.parent.rules.length; text: qsTr("No rules yet."); color: Theme.textFaint }
-                Repeater {
-                    model: parent.parent.rules
+                AText { visible: !siteRules.rules.length; text: qsTr("No rules yet."); color: Theme.textFaint }
+                Rows {
+                    id: ruleRows
+                    rows: siteRules.rules
                     Item {
                         id: rule
-                        required property var modelData
-                        width: parent.width; height: 36
-                        AText { width: 210; height: parent.height; text: rule.modelData.site === "*" ? qsTr("Every site") : rule.modelData.site; font.weight: Font.Medium }
-                        AText { x: 220; width: 260; height: parent.height; color: Theme.textMuted; text: ({ shield: qsTr("Shield level"), javascript: qsTr("All JavaScript"), cookies: qsTr("Cookies"), popup: qsTr("Pop-ups") })[rule.modelData.category] ?? (({ "*": qsTr("Everything"), "@1p": qsTr("From the site itself"), "@3p": qsTr("From other sites") })[rule.modelData.target] ?? rule.modelData.target) }
-                        AText { x: 490; width: 100; height: parent.height; color: Theme.textFaint; text: rule.modelData.category === "*" || ["shield", "javascript", "cookies", "popup"].includes(rule.modelData.category) ? "" : rule.modelData.category }
-                        AIcon { x: 600; name: rule.modelData.action === "allow" ? "check" : rule.modelData.action === "block" || rule.modelData.action === "off" ? "ban" : "shield"; size: 14; anchors.verticalCenter: parent.verticalCenter }
-                        AText { x: 622; height: parent.height; text: ({ allow: qsTr("Allowed"), block: qsTr("Blocked"), off: qsTr("Off"), standard: qsTr("Standard"), strict: qsTr("Strict") })[rule.modelData.action] }
-                        AText { x: 710; height: parent.height; visible: rule.modelData.temporary; text: qsTr("temporary"); font.pixelSize: Theme.small; color: Theme.textFaint }
-                        IconButton { anchors { right: parent.right; verticalCenter: parent.verticalCenter } iconName: "x"; tip: qsTr("Remove"); onClicked: SiteRules.remove(rule.modelData.site, rule.modelData.target, rule.modelData.category) }
+                        required property int index
+                        readonly property var modelData: ruleRows.at(index)
+                        readonly property bool stops: modelData.action === "block" || modelData.action === "off"
+                        readonly property bool whole: ["shield", "javascript", "cookies", "popup"].includes(modelData.category)
+                        width: parent.width; height: 52
+                        Rectangle { visible: rule.index > 0; y: -4; width: parent.width; height: 1; color: Theme.line; opacity: 0.7 }
+                        AIcon { name: rule.modelData.action === "allow" ? "check" : rule.stops ? "ban" : "shield"; size: 16; color: rule.stops ? Theme.bad : rule.modelData.action === "allow" ? Theme.good : Theme.accentText; anchors.verticalCenter: parent.verticalCenter }
+                        Column {
+                            x: 32; width: verdict.x - x - 12; spacing: 2; anchors.verticalCenter: parent.verticalCenter
+                            AText { width: parent.width; text: rule.modelData.site === "*" ? qsTr("Every site") : rule.modelData.site; font.weight: Font.Medium }
+                            AText {
+                                width: parent.width; font.pixelSize: Theme.small; color: Theme.textFaint
+                                text: [({ shield: qsTr("Shield level"), javascript: qsTr("All JavaScript"), cookies: qsTr("Cookies"), popup: qsTr("Pop-ups") })[rule.modelData.category] ?? (({ "*": qsTr("Everything"), "@1p": qsTr("From the site itself"), "@3p": qsTr("From other sites") })[rule.modelData.target] ?? rule.modelData.target),
+                                    rule.whole || rule.modelData.category === "*" ? "" : rule.modelData.category, rule.modelData.temporary ? qsTr("temporary") : ""].filter(Boolean).join("  ·  ")
+                            }
+                        }
+                        AText { id: verdict; anchors { right: forget.left; rightMargin: 10 } height: parent.height; color: Theme.textMuted; text: ({ allow: qsTr("Allowed"), block: qsTr("Blocked"), off: qsTr("Off"), standard: qsTr("Standard"), strict: qsTr("Strict") })[rule.modelData.action] ?? "" }
+                        IconButton { id: forget; anchors { right: parent.right; verticalCenter: parent.verticalCenter } iconName: "x"; tip: qsTr("Remove"); onClicked: SiteRules.remove(rule.modelData.site, rule.modelData.target, rule.modelData.category) }
                     }
                 }
-                Row { spacing: Theme.gap2; topPadding: 6
-                    AButton { text: qsTr("End temporary rules"); onClicked: SiteRules.clearTemporary() }
-                    AButton { text: qsTr("Delete all rules"); kind: "danger"; enabled: SiteRules.revision, SiteRules.list().length > 0; onClicked: sure.open(); ADialog { id: sure; title: qsTr("Delete all site rules?"); message: qsTr("Every site goes back to the level for all sites."); confirmText: qsTr("Delete"); danger: true; onConfirmed: SiteRules.clearAll() } }
+                Flow {
+                    visible: siteRules.rules.length > 0; width: parent.width; spacing: Theme.gap2; topPadding: 6
+                    AButton { text: qsTr("End temporary rules"); enabled: siteRules.rules.some(r => r.temporary); onClicked: SiteRules.clearTemporary() }
+                    AButton { text: qsTr("Delete all rules"); kind: "danger"; onClicked: sure.open(); ADialog { id: sure; title: qsTr("Delete all site rules?"); message: qsTr("Every site goes back to the level for all sites."); confirmText: qsTr("Delete"); danger: true; onConfirmed: SiteRules.clearAll() } }
                 }
             }
         }
@@ -119,6 +148,7 @@ APage {
                         required property string error
                         required property bool updating
                         width: parent.width; height: error ? 72 : 54
+                        Rectangle { visible: list.y > parent.children[0].y; y: -4; width: parent.width; height: 1; color: Theme.line; opacity: 0.7 }
                         Column {
                             anchors.verticalCenter: parent.verticalCenter; width: parent.width - 110; spacing: 2
                             AText { width: parent.width; text: list.title; font.weight: Font.Medium }
@@ -135,8 +165,8 @@ APage {
             ACard {
                 width: parent.width; title: qsTr("Add a list")
                 note: qsTr("A list can block and hide things, and it can also exempt sites from blocking. Add only lists you trust. Lists cannot run code: rules that would are ignored, and a download that does not look like a filter list is refused.")
-                Row { spacing: Theme.gap2; width: parent.width
-                    AField { id: address; width: parent.width - 330; placeholderText: "https://…/list.txt"; failed: problem.text !== ""; onTextEdited: problem.text = "" }
+                Flow { id: adding; spacing: Theme.gap2; width: parent.width; readonly property bool wide: width > 560
+                    AField { id: address; width: adding.wide ? parent.width - 330 : parent.width; placeholderText: "https://…/list.txt"; failed: problem.text !== ""; onTextEdited: problem.text = "" }
                     ASelect { id: kind; width: 180; value: "ads"; options: [{ value: "ads", label: qsTr("Advertising") }, { value: "trackers", label: qsTr("Trackers") }, { value: "social", label: qsTr("Social tracking") }]; onPicked: v => value = v }
                     AButton { text: qsTr("Add"); kind: "primary"; onClicked: { problem.text = FilterLists.addList(address.text, kind.value); if (!problem.text) address.clear(); } }
                 }
@@ -185,23 +215,42 @@ APage {
             property string filter: "blocked"
             width: parent?.width ?? 0; title: qsTr("Recent requests"); note: qsTr("The last few hundred, kept in memory only. Private windows are never listed.")
             Item { width: parent.width; height: 34
-                ASegments { value: activity.filter; options: [{ value: "blocked", label: qsTr("Blocked") }, { value: "script", label: qsTr("Scripts") }, { value: "", label: qsTr("All") }]; onPicked: v => activity.filter = v }
+                ASegments { width: Math.min(implicitWidth, parent.width - 80); value: activity.filter; options: [{ value: "blocked", label: qsTr("Blocked") }, { value: "script", label: qsTr("Scripts") }, { value: "", label: qsTr("All") }]; onPicked: v => activity.filter = v }
                 AButton { anchors.right: parent.right; text: qsTr("Clear"); onClicked: Shield.clearLog() } }
+            // Entries never change, new ones come in front: only those are built.
             readonly property var entries: Shield.revision, Shield.log(filter, 120)
+            property var known: ({})
+            property string shown // what the lines were made for
+            onEntriesChanged: sync()
+            Component.onCompleted: sync()
+            ListModel { id: lines }
+            function sync() {
+                const fresh = lines.count && shown === filter ? entries.findIndex(e => e.serial === lines.get(0).serial) : -1;
+                if (fresh < 0) { lines.clear(); for (const k in known) delete known[k]; }
+                shown = filter;
+                const add = fresh < 0 ? entries.length : fresh;
+                for (let i = add - 1; i >= 0; --i) { known[entries[i].serial] = entries[i]; lines.insert(0, { serial: entries[i].serial }); }
+                while (lines.count > entries.length) { delete known[lines.get(lines.count - 1).serial]; lines.remove(lines.count - 1); }
+            }
             AText { visible: !activity.entries.length; text: qsTr("Nothing here yet."); color: Theme.textFaint }
             Repeater {
-                model: activity.entries
+                model: lines
                 Item {
                     id: entry
-                    required property var modelData
-                    width: parent.width; height: 28
+                    required property int serial
+                    readonly property var modelData: activity.known[serial]
+                    readonly property bool wide: width > 700
+                    readonly property string why: modelData.blocked ? page.names[modelData.reason] ?? "" : qsTr("allowed")
+                    width: parent.width; height: wide ? 28 : 44
                     HoverHandler { id: over }
                     AText { width: 60; height: parent.height; text: Qt.formatTime(entry.modelData.time, "HH:mm:ss"); font.pixelSize: Theme.small; color: Theme.textFaint }
                     AIcon { x: 68; anchors.verticalCenter: parent.verticalCenter; size: 13; name: entry.modelData.blocked ? "ban" : "check"; color: entry.modelData.blocked ? Theme.bad : Theme.textFaint }
-                    AText { x: 90; width: 270; height: parent.height; text: entry.modelData.host; font.pixelSize: Theme.small; elide: Text.ElideMiddle }
-                    AText { x: 370; width: 70; height: parent.height; text: entry.modelData.category; font.pixelSize: Theme.small; color: Theme.textMuted }
-                    AText { x: 450; width: 150; height: parent.height; text: entry.modelData.blocked ? page.names[entry.modelData.reason] : qsTr("allowed"); font.pixelSize: Theme.small; color: Theme.textMuted }
-                    AText { x: 610; width: parent.width - x; height: parent.height; text: qsTr("on %1").arg(entry.modelData.site); font.pixelSize: Theme.small; color: Theme.textFaint }
+                    AText { x: 90; width: entry.wide ? parent.width * 0.3 : parent.width - x; height: entry.wide ? parent.height : 24; text: entry.modelData.host; font.pixelSize: Theme.small; elide: Text.ElideMiddle }
+                    AText { // one line of details below, or in columns beside
+                        x: entry.wide ? 90 + parent.width * 0.3 + 12 : 90; y: entry.wide ? 0 : 20; width: entry.wide ? parent.width * 0.28 : parent.width - x; height: entry.wide ? parent.height : 20
+                        text: entry.modelData.category + "  ·  " + entry.why + (entry.wide ? "" : "  ·  " + entry.modelData.site); font.pixelSize: Theme.small; color: Theme.textMuted
+                    }
+                    AText { visible: entry.wide; x: 90 + parent.width * 0.58 + 24; width: parent.width - x; height: parent.height; text: qsTr("on %1").arg(entry.modelData.site); font.pixelSize: Theme.small; color: Theme.textFaint }
                     ATooltip { visible: over.hovered; delay: 700; text: entry.modelData.url.slice(0, 200) }
                 }
             }

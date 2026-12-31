@@ -18,8 +18,8 @@ APage {
     function kindOf(name) { const end = name.toLowerCase().split(".").pop(); for (const k in endings) if (endings[k].includes(end)) return k; return "other"; }
     readonly property var icons: ({ document: "file", image: "image", media: "film", archive: "hard-drive", other: "file-code" })
     ASegments {
-        visible: Downloads.count > 0; value: page.kind; onPicked: v => page.kind = v
-        options: [{ value: "", label: qsTr("All") }, { value: "document", label: qsTr("Documents") }, { value: "image", label: qsTr("Pictures") }, { value: "media", label: qsTr("Audio and video") }, { value: "archive", label: qsTr("Archives") }, { value: "other", label: qsTr("Other") }]
+        visible: Downloads.count > 0; width: Math.min(implicitWidth, parent.width); value: page.kind; onPicked: v => page.kind = v
+        options: [{ value: "", label: qsTr("All") }, { value: "document", label: qsTr("Documents"), icon: page.icons.document }, { value: "image", label: qsTr("Pictures"), icon: page.icons.image }, { value: "media", label: qsTr("Audio and video"), icon: page.icons.media }, { value: "archive", label: qsTr("Archives"), icon: page.icons.archive }, { value: "other", label: qsTr("Other"), icon: page.icons.other }]
     }
     EmptyState { visible: Downloads.count === 0; iconName: "download"; text: qsTr("No downloads") }
     Column {

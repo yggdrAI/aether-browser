@@ -13,8 +13,8 @@ SettingsSection {
     function keep() { if (!name.text.trim()) return; App.saveSessionAs(name.text); win.toast(qsTr("Session saved"), "good"); name.clear(); }
     ACard {
         width: parent.width; title: qsTr("Save the open tabs"); note: qsTr("Keeps all windows with their tabs, groups and history under a name. Private windows are left out.")
-        Row { spacing: Theme.gap2
-            AField { id: name; width: 300; placeholderText: qsTr("Name, for example: Trip to Lisbon"); onAccepted: section.keep() }
+        Row { width: parent.width; spacing: Theme.gap2
+            AField { id: name; width: Math.min(300, parent.width - 90); placeholderText: qsTr("Name, for example: Trip to Lisbon"); onAccepted: section.keep() }
             AButton { kind: "primary"; text: qsTr("Save"); enabled: name.text.trim() !== ""; onClicked: section.keep() } }
     }
     ACard {

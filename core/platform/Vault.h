@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "../browser/Importer.h"
+
 #include <QJSValue>
 #include <QMap>
 #include <QObject>
@@ -30,6 +32,10 @@ public:
     Q_INVOKABLE void password(const QString &origin, const QString &user, const QJSValue &done); // done(text)
     Q_INVOKABLE void save(const QString &origin, const QString &user, const QString &password, const QJSValue &done); // done(error)
     Q_INVOKABLE void remove(const QString &origin, const QString &user);
+    // Those that are not there yet; a password that is already kept stays. done(added, kept)
+    void addMissing(const QList<Importer::Login> &logins, std::function<void(int, int)> done);
+    // The word a Chromium browser seals its own passwords with. Runs on any thread.
+    static QByteArray secretOfBrowser(const QString &application);
 
     // Keys of services AETHER itself talks to, kept apart from logins.
     Q_INVOKABLE void saveKey(const QString &service, const QString &key, const QJSValue &done);

@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 AETHER contributors
 // SPDX-License-Identifier: Apache-2.0
 
+#include "platform/Vault.h"
+#include "platform/Desktop.h"
 #include "browser/AddressResolver.h"
 #include "browser/Importer.h"
 #include "browser/Library.h"
@@ -15,6 +17,9 @@
 
 #include <QAbstractItemModelTester>
 #include <QSignalSpy>
+#include <QImage>
+#include <QJSEngine>
+#include <QQmlEngine>
 #include <QTemporaryDir>
 #include <QDir>
 #include <QFile>
@@ -321,6 +326,125 @@ private Q_SLOTS:
         QCOMPARE(b[u"history"_s].toInt(), 1);
         QCOMPARE(lib.history(u"seen"_s, 5).size(), 1);
         QVERIFY(importer.run(u"/etc"_s, u"w"_s, true, true).contains(u"error"_s));
+    }
+
+    // Made-up secrets, sealed the way Chromium does it.
+    void importsPasswordsAndCookies()
+    {
+        QTemporaryDir home;
+        const QString brave = home.filePath(u".config/BraveSoftware/Brave-Browser/Default"_s), zen = home.filePath(u".zen/cd.main"_s);
+        QDir().mkpath(brave + u"/Network"_s);
+        QDir().mkpath(zen);
+        QFile(brave + u"/History").open(QIODevice::WriteOnly);
+        QFile(zen + u"/places.sqlite").open(QIODevice::WriteOnly);
+        const auto make = [](const QString &file, const QStringList &sql) {
+            {
+                QSqlDatabase d = QSqlDatabase::addDatabase(u"QSQLITE"_s, u"make"_s);
+                d.setDatabaseName(file);
+                QVERIFY(d.open());
+                for (const QString &s : sql)
+                    QVERIFY2(QSqlQuery(d).exec(s), qPrintable(s));
+            }
+            QSqlDatabase::removeDatabase(u"make"_s);
+        };
+        make(brave + u"/Login Data", {u"CREATE TABLE logins(origin_url, username_value, password_value, blacklisted_by_user)"_s,
+             u"INSERT INTO logins VALUES('https://shop.example/login?x=1','me',X'763130bce32f290f6cd5928d15bb660acba7f3',0)"_s,
+             u"INSERT INTO logins VALUES('https://bank.example/','me',X'7631310d698b10b2b4a79e3ed8cb40d0524b34',0)"_s,
+             u"INSERT INTO logins VALUES('https://lost.example/','me',X'763131019e56de5b692e67fc420f442e480ae5',0)"_s, // another key
+             u"INSERT INTO logins VALUES('https://never.example/','','',1)"_s});
+        const qint64 later = QDateTime::currentMSecsSinceEpoch() + 86400000;
+        make(brave + u"/Network/Cookies", {u"CREATE TABLE cookies(host_key, name, value, encrypted_value, path, expires_utc, is_secure, is_httponly, samesite)"_s,
+             u"INSERT INTO cookies VALUES('.shop.example','sid','',X'763131ab2f6a59431800ca59d05b86a7cb40340d930f49b1a700a0a1bc6ca3ab5981bb6cc7e1690e6c180f42f4d673b1379583','/',%1,1,1,1)"_s.arg((later + 11644473600000) * 1000)});
+        bool ok = false;
+        QCOMPARE(Importer::unlock(QByteArray::fromHex("7631310d698b10b2b4a79e3ed8cb40d0524b34"), "deskword", &ok), QByteArray("pässword"));
+        QVERIFY(ok);
+        QVERIFY(Importer::unlock(QByteArray::fromHex("763131ab2f6a59431800ca59d05b86a7cb40340d930f49b1a700a0a1bc6ca3ab5981bb6cc7e1690e6c180f42f4d673b1379583"), "deskword", &ok).endsWith("token"));
+
+        Database db(u":memory:"_s);
+        Settings s(&db);
+        Library lib(&db, &s);
+        Vault vault;
+        vault.keepInMemory();
+        QJSEngine engine;
+        const auto read = [&](const QString &origin) {
+            engine.evaluate(u"var got=null"_s);
+            vault.password(origin, u"me"_s, engine.evaluate(u"(t=>{got=t})"_s));
+            return QTest::qWaitFor([&] { return !engine.evaluate(u"got"_s).isNull(); }, 3000) ? engine.evaluate(u"got"_s).toString() : u"-"_s;
+        };
+        engine.newQObject(&vault);
+        QQmlEngine::setObjectOwnership(&vault, QQmlEngine::CppOwnership);
+        vault.save(u"https://shop.example"_s, u"me"_s, u"my own"_s, engine.evaluate(u"(()=>{})"_s));
+        Importer importer(&lib, home.path());
+        importer.connectTo(&vault, nullptr);
+        importer.setSecretForTests("deskword");
+        engine.newQObject(&importer);
+        QQmlEngine::setObjectOwnership(&importer, QQmlEngine::CppOwnership);
+        const QVariantList found = importer.sources();
+        QCOMPARE(found.size(), 2);
+        QVERIFY(found[0].toMap()[u"passwords"_s].toBool() && found[0].toMap()[u"cookies"_s].toBool());
+        QVERIFY(!found[1].toMap()[u"passwords"_s].toBool()); // Firefox and its relatives
+        engine.evaluate(u"var answer=null"_s);
+        importer.take(found[0].toMap()[u"id"_s].toString(), {{u"passwords"_s, true}}, u"w"_s, u"default"_s, engine.evaluate(u"(a=>{answer=a})"_s));
+        QTRY_VERIFY(!engine.evaluate(u"answer"_s).isNull());
+        const QVariantMap a = engine.evaluate(u"answer"_s).toVariant().toMap();
+        QCOMPARE(a[u"passwords"_s].toInt(), 1);
+        QCOMPARE(a[u"kept"_s].toInt(), 1);
+        QCOMPARE(a[u"unreadable"_s].toInt(), 1);
+        QCOMPARE(read(u"https://shop.example"_s), u"my own"_s); // what was here wins
+        QCOMPARE(read(u"https://bank.example"_s), u"pässword"_s);
+    }
+
+    void readsPasswordFiles()
+    {
+        bool ok = false;
+        auto l = Importer::loginsInCsv(u"name,url,username,password,note\r\nA,https://a.example/x,me,\"p,\"\"q\"\"\nr\",n\r\n,android://z@app/,me,x,\r\n"_s, &ok);
+        QVERIFY(ok);
+        QCOMPARE(l.size(), 1);
+        QCOMPARE(l[0].origin, u"https://a.example"_s);
+        QCOMPARE(l[0].password, u"p,\"q\"\nr"_s);
+        l = Importer::loginsInCsv(u"\uFEFFfolder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\n,,login,B,,,0,b.example,you,pw,\n"_s, &ok);
+        QVERIFY(ok && l.size() == 1);
+        QCOMPARE(l[0].origin, u"https://b.example"_s);
+        QCOMPARE(l[0].user, u"you"_s);
+        QVERIFY(Importer::loginsInCsv(u"a,b\n1,2\n"_s, &ok).isEmpty() && !ok);
+    }
+
+    void followsTheDesktop()
+    {
+        QTemporaryDir home;
+        const auto paint = [&](const QString &name, QColor c) {
+            QImage i(64, 40, QImage::Format_RGB32);
+            i.fill(QColor(20, 22, 30));
+            for (int x = 0; x < 24; ++x)
+                for (int y = 0; y < 40; ++y)
+                    i.setPixelColor(x, y, c);
+            QVERIFY(i.save(home.filePath(name)));
+        };
+        paint(u"red one.png"_s, QColor(210, 40, 50));
+        paint(u"green.png"_s, QColor(30, 190, 90));
+        const auto note = [&](const QString &file, const QByteArray &text) {
+            QDir().mkpath(QFileInfo(home.filePath(file)).path());
+            QFile f(home.filePath(file));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(text);
+        };
+        note(u".local/state/mono-wall/state.json"_s, "{\"recent\":[\"" + home.filePath(u"live.frag"_s).toUtf8() + "\",\"" + home.filePath(u"red one.png"_s).toUtf8() + "\"]}");
+        Desktop d(home.path());
+        d.refresh();
+        QTRY_COMPARE(d.wallpaper(), home.filePath(u"red one.png"_s));
+        QVERIFY(d.accent().hsvHue() > 340 || d.accent().hsvHue() < 15);
+        QVERIFY(d.accent().value() > 180 && d.darkTone().value() < 25 && d.lightTone().value() > 230);
+        // Another program takes over; the change is noticed without asking.
+        QTest::qWait(1100);
+        note(u".config/hypr/hyprpaper.conf"_s, "preload = ~/green.png\nwallpaper = ,~/green.png\n");
+        d.refresh();
+        QTRY_COMPARE(d.wallpaper(), home.filePath(u"green.png"_s));
+        QTest::qWait(1100);
+        note(u".config/hypr/hyprpaper.conf"_s, "wallpaper = ,~/red one.png\n");
+        QTRY_COMPARE_WITH_TIMEOUT(d.wallpaper(), home.filePath(u"red one.png"_s), 5000);
+        QImage grey(32, 32, QImage::Format_RGB32);
+        grey.fill(QColor(90, 90, 90));
+        QVERIFY(Desktop::paletteOf(grey).accent.isValid());
     }
 
     void shortcuts()

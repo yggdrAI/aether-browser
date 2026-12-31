@@ -19,7 +19,7 @@ Rectangle {
     readonly property var win: tab?.win
     readonly property bool narrow: column.width < 720
     clip: true
-    color: Theme.page
+    color: Theme.sheet; radius: Theme.glassy ? Theme.radiusSheet : 0
     Glow { x: (parent.width - width) / 2; y: -height * 0.62; width: Math.max(900, parent.width * 0.9); height: 620; opacity: 0.55 }
     Image { anchors.fill: parent; visible: !Theme.strong; source: "qrc:/grain.png"; fillMode: Image.Tile; opacity: Theme.dark ? 0.4 : 0.25 }
     Flickable {
@@ -41,7 +41,7 @@ Rectangle {
         }
     }
     Rectangle {
-        width: parent.width; height: 46; color: Qt.alpha(Theme.page, 0.94)
+        width: parent.width; height: 46; color: Qt.alpha(Theme.page, 0.94); radius: page.radius
         opacity: flick.contentY > head.y + head.height - 20 ? 1 : 0; visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: Theme.fast } }
         AText { anchors.centerIn: parent; text: page.title; font.weight: Font.DemiBold }

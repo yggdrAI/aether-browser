@@ -14,6 +14,39 @@ class TestStorage : public QObject
 {
     Q_OBJECT
 private Q_SLOTS:
+    void settingsTravel()
+    {
+        QTemporaryDir dir;
+        const QUrl file = QUrl::fromLocalFile(dir.filePath(u"set.json"_s));
+        {
+            Database db(dir.filePath(u"a.sqlite"_s));
+            Settings s(&db);
+            s.set(u"tabWidth"_s, 180);
+            s.set(u"glassBlur"_s, 0.25);
+            s.set(u"userName"_s, u"Somebody"_s);
+            QVERIFY(s.saveTo(file));
+        }
+        QFile f(file.toLocalFile());
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QVERIFY(!f.readAll().contains("Somebody"));
+        Database db(dir.filePath(u"b.sqlite"_s));
+        Settings s(&db);
+        s.set(u"userName"_s, u"Other"_s);
+        s.set(u"density"_s, u"roomy"_s);
+        QCOMPARE(s.loadFrom(file), 2);
+        QCOMPARE(s.get<int>(u"tabWidth"_s), 180);
+        QCOMPARE(s.value(u"glassBlur"_s).toDouble(), 0.25);
+        QCOMPARE(s.text(u"density"_s), u"normal"_s); // not in the file: the default
+        QCOMPARE(s.text(u"userName"_s), u"Other"_s); // not touched
+        const auto load = [&](const QByteArray &text) {
+            QFile bad(dir.filePath(u"bad.json"_s));
+            return bad.open(QIODevice::WriteOnly) && bad.write(text) >= 0 && (bad.close(), true) ? s.loadFrom(QUrl::fromLocalFile(bad.fileName())) : -2;
+        };
+        QCOMPARE(load("nonsense"), -1);
+        QCOMPARE(load("{\"aetherSettings\":{\"tabWidth\":{\"a\":1},\"noSuchKey\":3}}"), 0); // wrong kind of value
+        QCOMPARE(s.get<int>(u"tabWidth"_s), 230);
+    }
+
     void settingsPersist()
     {
         QTemporaryDir dir;

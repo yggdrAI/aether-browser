@@ -1,0 +1,28 @@
+<!-- SPDX-FileCopyrightText: 2026 AETHER contributors -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.aether.browser">
+    <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36"/>
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+    <application android:label="AETHER" android:icon="@drawable/aether"
+        android:allowBackup="false" android:usesCleartextTraffic="true"
+        android:theme="@style/Aether">
+        <activity android:name=".Browser" android:exported="true"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+            <intent-filter android:autoVerify="false">
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https"/>
+                <data android:scheme="http"/>
+            </intent-filter>
+        </activity>
+        <provider android:name=".UpdateFile" android:authorities="org.aether.browser.update"
+            android:exported="false" android:grantUriPermissions="true"/>
+    </application>
+</manifest>

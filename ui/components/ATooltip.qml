@@ -24,7 +24,7 @@ Item {
             leftPadding: 10; rightPadding: 10; topPadding: 6; bottomPadding: 6
             contentItem: AText { text: tip.text; font.pixelSize: Theme.small; wrapMode: Text.Wrap; elide: Text.ElideNone }
             background: Rectangle { color: Theme.raised; radius: Theme.radiusSmall; border.color: Theme.lineStrong }
-            enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.fast } }
+            enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.fast } NumberAnimation { property: "scale"; from: Theme.shrunk(0.92); to: 1; duration: Theme.normal; easing.type: Theme.pop; easing.overshoot: Theme.bounce } }
         }
     }
 }

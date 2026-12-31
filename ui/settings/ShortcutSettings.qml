@@ -30,14 +30,14 @@ SettingsSection {
                 AText { visible: row.first; height: 30; verticalAlignment: Text.AlignBottom; text: row.group; color: Theme.accentText; font.weight: Font.DemiBold; font.pixelSize: Theme.small }
                 Item {
                     y: row.first ? 34 : 0; width: parent.width; height: 38
-                    AText { height: parent.height; text: row.label }
+                    AText { width: key.x - 44; height: parent.height; text: row.label }
                     IconButton { visible: row.keys !== row.defaultKeys; anchors { right: key.left; rightMargin: 6; verticalCenter: parent.verticalCenter } iconName: "undo-2"; tip: qsTr("Back to %1").arg(row.defaultKeys); onClicked: { const e = Shortcuts.assign(row.action, row.defaultKeys); if (e) section.win.toast(e, "warning"); } }
                     Rectangle {
                         id: key
                         anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-                        width: 170; height: 30; radius: Theme.radiusSmall; color: Theme.field; border.color: row.active ? Theme.accent : Theme.line
+                        width: Math.min(170, parent.width * 0.45); height: 30; radius: Theme.radiusSmall; color: Theme.field; border.color: row.active ? Theme.accent : Theme.line
                         activeFocusOnTab: true
-                        AText { anchors.centerIn: parent; text: row.active ? qsTr("Press keys…") : row.keys || qsTr("off"); font.pixelSize: Theme.small; color: row.active ? Theme.accentText : row.keys ? Theme.text : Theme.textFaint }
+                        AText { anchors.centerIn: parent; width: Math.min(implicitWidth, parent.width - 10); text: row.active ? qsTr("Press keys…") : row.keys || qsTr("off"); font.pixelSize: Theme.small; color: row.active ? Theme.accentText : row.keys ? Theme.text : Theme.textFaint }
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: { section.problem = ""; section.recording = row.action; key.forceActiveFocus(); } }
                         onActiveFocusChanged: if (!activeFocus && row.active) section.recording = ""

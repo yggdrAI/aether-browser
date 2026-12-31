@@ -106,7 +106,11 @@ Shield::Verdict Shield::decide(const Request &r) const
         {u"custom"_s, Custom}, {u"malware"_s, Malware}, {u"ads"_s, Ad}, {u"trackers"_s, Tracker}, {u"social"_s, Social}};
     const QByteArray url = r.url.toEncoded(QUrl::RemoveFragment | QUrl::RemoveUserInfo);
     const QByteArray source = r.page.toEncoded(QUrl::RemoveFragment | QUrl::RemoveUserInfo);
+    // Gentle keeps what protects and lets go of what may break a page.
+    const bool gentle = level == u"gentle";
     for (const auto &[category, reason] : order) {
+        if (gentle && (reason == Ad || reason == Social))
+            continue;
         const auto engine = m_lists->engines().value(category);
         if (!engine)
             continue;
@@ -118,7 +122,7 @@ Shield::Verdict Shield::decide(const Request &r) const
     }
 
     // 3. Default script policy.
-    if (r.category == u"script") {
+    if (r.category == u"script" && !gentle) {
         const QString policy = m_settings->text(thirdParty ? u"thirdPartyScripts"_s : u"firstPartyScripts"_s);
         if (policy == u"block" || (thirdParty && level == u"strict"))
             return {true, Script};
@@ -143,6 +147,8 @@ void Shield::count(const QString &site, const QUrl &url, const QString &category
     d.thirdParty = FilterEngine::registrableDomain(host) != site;
     auto &[allowed, blocked] = d.categories[category];
     ++(v.block ? blocked : allowed);
+    if (category == u"script" && page.scripts.size() < 400)
+        page.scripts.insert(url.toString(QUrl::RemoveQuery | QUrl::RemoveFragment | QUrl::RemoveUserInfo).left(400), v.block);
 
     if (v.block) {
         ++page.counts[v.reason];
@@ -157,7 +163,7 @@ void Shield::count(const QString &site, const QUrl &url, const QString &category
             ++m_blockedHosts[host];
         if (m_log.size() >= kLogSize)
             m_log.remove(0, kLogSize / 4);
-        m_log.append({QDateTime::currentMSecsSinceEpoch(), site, host,
+        m_log.append({++m_serial, QDateTime::currentMSecsSinceEpoch(), site, host,
                       url.toString(QUrl::RemoveUserInfo).left(500), category, v.reason, v.block});
     }
     if (!m_notify.isActive())
@@ -220,10 +226,13 @@ QString Shield::cosmeticScript(const QUrl &page) const
 {
     if (!m_settings->flag(u"cosmeticFiltering"_s) || page.host().isEmpty() || levelFor(page) == u"off")
         return {};
+    const bool gentle = levelFor(page) == u"gentle"; // then only what the user chose is hidden
     const QByteArray url = page.toEncoded();
     QSet<QString> hide, except;
     QStringList styles;
     for (auto it = m_lists->engines().cbegin(); it != m_lists->engines().cend(); ++it) {
+        if (gentle && it.key() != u"custom")
+            continue;
         const auto c = it.value()->cosmetics(url);
         hide.unite({c.hide.begin(), c.hide.end()});
         styles += c.styles;
@@ -234,7 +243,7 @@ QString Shield::cosmeticScript(const QUrl &page) const
 
 QString Shield::pageScript(const QUrl &page) const
 {
-    if (page.host().isEmpty() || levelFor(page) == u"off")
+    if (const QString level = levelFor(page); page.host().isEmpty() || level == u"off" || level == u"gentle")
         return {};
     QString calls;
     const QByteArray url = page.toEncoded();
@@ -247,7 +256,10 @@ QString Shield::fingerprintScript() const
 {
     if (!m_settings->flag(u"fingerprintProtection"_s) || m_settings->text(u"shieldLevel"_s) == u"off")
         return {};
-    return ::fingerprintScript(m_rules->sitesWith(u"shield"_s, u"off"_s));
+    // X sends signals about the browser along with each sign-in and may refuse it. Changed values
+    // contradict what workers and new frames report, which looks like tampering.
+    static const QStringList truthful = {u"x.com"_s, u"twitter.com"_s};
+    return ::fingerprintScript(truthful + m_rules->sitesWith(u"shield"_s, u"off"_s) + m_rules->sitesWith(u"shield"_s, u"gentle"_s));
 }
 
 bool Shield::isDangerous(const QUrl &url) const
@@ -298,6 +310,8 @@ return {classes,ids}})())JS"_s;
 QString Shield::genericScript(const QUrl &page, const QVariantMap &found) const
 {
     if (!m_settings->flag(u"cosmeticFiltering"_s) || page.host().isEmpty() || levelFor(page) == u"off")
+        return {};
+    if (levelFor(page) == u"gentle")
         return {};
     const QStringList classes = found.value(u"classes"_s).toStringList(), ids = found.value(u"ids"_s).toStringList();
     if (classes.isEmpty() && ids.isEmpty())
@@ -353,6 +367,15 @@ QVariantMap Shield::report(const QUrl &url, bool isPrivate) const
     return out;
 }
 
+QVariantList Shield::scriptsOn(const QUrl &url, bool isPrivate) const
+{
+    QVariantList out;
+    const Page page = m_pages.value(pageKey(siteOf(url), isPrivate));
+    for (auto it = page.scripts.cbegin(); it != page.scripts.cend(); ++it)
+        out.append(QVariantMap{{u"url"_s, it.key()}, {u"host"_s, QUrl(it.key()).host()}, {u"name"_s, it.key().section(u'/', 3)}, {u"blocked"_s, it.value()}});
+    return out;
+}
+
 int Shield::blockedOn(const QUrl &url, bool isPrivate) const
 {
     const auto it = m_pages.constFind(pageKey(siteOf(url), isPrivate));
@@ -372,7 +395,7 @@ QVariantList Shield::log(const QString &filter, int limit) const
             continue;
         if (filter == u"script" && it->category != u"script")
             continue;
-        out.append(QVariantMap{{u"time"_s, QDateTime::fromMSecsSinceEpoch(it->time)}, {u"site"_s, it->site},
+        out.append(QVariantMap{{u"serial"_s, it->serial}, {u"time"_s, QDateTime::fromMSecsSinceEpoch(it->time)}, {u"site"_s, it->site},
                                {u"host"_s, it->host}, {u"url"_s, it->url}, {u"category"_s, it->category},
                                {u"reason"_s, reasonName(it->reason)}, {u"blocked"_s, it->blocked}});
     }
@@ -384,25 +407,32 @@ QVariantList Shield::topBlocked(int limit) const
     QList<std::pair<int, QString>> hosts;
     for (auto it = m_blockedHosts.cbegin(); it != m_blockedHosts.cend(); ++it)
         hosts.append({it.value(), it.key()});
-    std::sort(hosts.begin(), hosts.end(), std::greater<>());
+    const qsizetype shown = qBound(qsizetype(0), qsizetype(limit), hosts.size());
+    std::partial_sort(hosts.begin(), hosts.begin() + shown, hosts.end(), std::greater<>());
     QVariantList out;
-    for (const auto &[n, host] : hosts.first(qMin(qsizetype(limit), hosts.size())))
+    for (const auto &[n, host] : hosts.first(shown))
         out.append(QVariantMap{{u"host"_s, host}, {u"count"_s, n}});
     return out;
 }
 
 QVariantList Shield::daily(int days) const
 {
-    QHash<QString, qint64> found;
-    QSqlQuery q = m_db->run(u"SELECT day, SUM(count) FROM shield_stats WHERE day > ? GROUP BY day"_s,
-                            {QDate::currentDate().addDays(-days).toString(Qt::ISODate)});
-    while (q.next())
-        found[q.value(0).toString()] = q.value(1).toLongLong();
+    // Asked again at every update while the page is open; the table changes only in flush().
+    const QDate today = QDate::currentDate();
+    if (m_dailyFor != std::pair(today, days)) {
+        m_daily.clear();
+        QSqlQuery q = m_db->run(u"SELECT day, SUM(count) FROM shield_stats WHERE day > ? GROUP BY day"_s,
+                                {today.addDays(-days).toString(Qt::ISODate)});
+        while (q.next())
+            m_daily[q.value(0).toString()] = q.value(1).toLongLong();
+        m_dailyFor = {today, days};
+    }
+    QHash<QString, qint64> found = m_daily;
     for (int r = Ad; r < ReasonCount; ++r)
-        found[QDate::currentDate().toString(Qt::ISODate)] += m_unsaved[r];
+        found[today.toString(Qt::ISODate)] += m_unsaved[r];
     QVariantList out;
     for (int i = days - 1; i >= 0; --i) {
-        const QDate d = QDate::currentDate().addDays(-i);
+        const QDate d = today.addDays(-i);
         out.append(QVariantMap{{u"day"_s, d}, {u"count"_s, found.value(d.toString(Qt::ISODate))}});
     }
     return out;
@@ -435,6 +465,7 @@ QVariantMap Shield::session() const
 
 void Shield::flush()
 {
+    m_dailyFor = {};
     const QString day = QDate::currentDate().toString(Qt::ISODate);
     for (int r = Ad; r < ReasonCount; ++r) {
         if (!m_unsaved[r])
@@ -458,6 +489,7 @@ void Shield::resetStatistics()
 {
     m_db->run(u"DELETE FROM shield_stats"_s);
     m_stored.clear();
+    m_dailyFor = {};
     std::fill(std::begin(m_session), std::end(m_session), 0);
     std::fill(std::begin(m_unsaved), std::end(m_unsaved), 0);
     clearLog();
@@ -499,7 +531,7 @@ void Shield::refreshCookiePolicy()
                 p.global = action;
             else
                 p.sites[site] = action == u"allow";
-        } else if (r[u"category"_s] == u"shield"_s && action == u"off") {
+        } else if (r[u"category"_s] == u"shield"_s && (action == u"off" || action == u"gentle")) {
             p.relaxed.insert(site);
         }
     }

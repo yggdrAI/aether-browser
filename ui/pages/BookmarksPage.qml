@@ -31,6 +31,7 @@ APage {
         onConfirmed: Library.editBookmark(markId, name.text, address.text)
     }
     ASegments {
+        width: Math.min(implicitWidth, parent.width)
         value: page.space
         options: { Workspaces.revision; const o = [{ value: "", label: qsTr("All") }]; for (let i = 0; i < Workspaces.count; ++i) { const w = Workspaces.get(Workspaces.idAt(i)); o.push({ value: w.id, label: w.name, icon: w.icon }); } return o; }
         onPicked: v => page.space = v

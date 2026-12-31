@@ -25,11 +25,22 @@ ApplicationWindow {
     property var split: []               // two tab ids shown side by side
     readonly property real splitAt: Math.round(pageArea.width * Prefs.splitRatio)
     property bool assistantOpen: false
+    onAssistantOpenChanged: if (assistantOpen) dock = ""
+    property string dock: ""             // control, media, add or web:<address>, beside the page
+    property string dockShown: ""        // the same, and what is just leaving
+    onDockChanged: if (dock) { dockShown = dock; assistantOpen = false; }
+    readonly property string searchEngine: isPrivate ? Prefs.privateEngine : ""
     property var trails: ({})            // tabs whose history has to be saved
     property int beforeFullscreen: Window.Windowed
 
     width: 1360; height: 860
     minimumWidth: 640; minimumHeight: 420
+    // A small window belongs to the page: the sidebar goes slim until it is asked for.
+    readonly property bool cramped: width < 820
+    property bool sidebarWanted: false
+    onCrampedChanged: sidebarWanted = false
+    readonly property bool onTop: Prefs.tabLayout === "top"
+    readonly property bool mirrored: Prefs.sidebarSide === "right"
     visible: true
     title: (currentTab?.title || qsTr("New tab")) + (isPrivate ? qsTr(" (private)") : "") + " – AETHER"
     color: "transparent"
@@ -40,7 +51,7 @@ ApplicationWindow {
     readonly property color ownAccent: isPrivate ? "#a78bfa" : space.accent ?? Prefs.accent
     onOwnAccentChanged: if (active) Theme.workspaceAccent = ownAccent
     onActiveChanged: if (active) Theme.workspaceAccent = ownAccent
-    Component.onCompleted: { Theme.workspaceAccent = ownAccent; if (currentTab?.internal) Qt.callLater(focusPage); }
+    Component.onCompleted: { watchLoad(); Theme.workspaceAccent = ownAccent; if (currentTab?.internal) Qt.callLater(focusPage); }
 
     // ---- tabs --------------------------------------------------------------------
     function register(id, item) { views[id] = item; if (id === currentId) currentTab = item; }
@@ -75,6 +86,36 @@ ApplicationWindow {
     function isFolded(group) { return tabs.foldedGroups.includes(tabs.workspace + "/" + group); }
     function askGroup(id, rename) { groupDialog.tabId = id; groupDialog.rename = rename ?? ""; groupName.text = rename ?? tabs.get(id, "group") ?? ""; groupDialog.open(); groupName.forceActiveFocus(); groupName.selectAll(); }
     // History of a tab is written with the session, but only after it changed.
+    // ---- limits -----------------------------------------------------------------------
+    readonly property bool limited: Prefs.ramLimit > 0 || Prefs.cpuLimit > 0
+    property bool watching: false
+    property int busyRounds: 0
+    onLimitedChanged: watchLoad()
+    function watchLoad() { if (limited === watching) return; watching = limited; if (watching) Resources.watch(5000); else Resources.unwatch(5000); }
+    Component.onDestruction: if (watching) Resources.unwatch(5000)
+    Connections { target: Resources; enabled: win.limited; function onUpdated() { win.keepLimits(); } }
+    property real eased: 0 // when the last tab was put to rest; its memory takes a moment to come back
+    function keepLimits() {
+        const back = [];
+        for (const id in views) { const t = views[id]; if (t?.view && !t.internal && !t.shown && t.state !== "discarded") back.push(t); }
+        if (Prefs.ramLimit > 0 && Resources.memory > Prefs.ramLimit * 1048576 && Date.now() - eased > 4000) {
+            eased = Date.now();
+            back.sort((a, b) => a.lastActive - b.lastActive);
+            const next = i => { if (back[i]) back[i].considerSuspension(true, why => { if (why) next(i + 1); }); }; // the first that may sleep
+            next(0);
+        }
+        busyRounds = Prefs.cpuLimit > 0 && Resources.cpu > Prefs.cpuLimit ? busyRounds + 1 : 0;
+        if (busyRounds >= 2) {
+            const load = t => Resources.forPid(t.view.renderProcessPid).cpu ?? 0;
+            back.filter(t => t.state === "active").sort((a, b) => load(b) - load(a)).some(t => t.calm());
+            busyRounds = 0;
+        }
+    }
+    // ---- private windows ----------------------------------------------------------------
+    function newIdentity() { if (!isPrivate) { App.openWindow(true); return; } App.openWindow(true); Qt.callLater(win.close); }
+    Timer { interval: Math.max(1, Prefs.privateMinutes) * 60000; running: win.isPrivate && Prefs.privateMinutes > 0 && !win.active; onTriggered: win.close() }
+    readonly property bool moves: Theme.settled && Theme.moving
+    readonly property bool veiled: isPrivate && Prefs.privateVeil && Qt.application.state !== Qt.ApplicationActive
     function trailChanged(id) { if (!isPrivate) { trails[id] = true; trailTimer.restart(); } }
     Timer { id: trailTimer; interval: 800; onTriggered: win.keepTrails() }
     function keepTrails() { for (const id in trails) if (views[id]?.view) tabs.set(Number(id), "wholeTrail", views[id].wholeTrail()); trails = {}; }
@@ -95,9 +136,9 @@ ApplicationWindow {
     readonly property var icons: ({ newTab: "plus", closeTab: "x", reopenTab: "undo-2", duplicateTab: "copy", newWindow: "square", privateWindow: "venetian-mask", fullscreen: "maximize", toggleSidebar: "panel-left", tabLayout: "panel-top",
         nextTab: "arrow-right", previousTab: "arrow-left", nextWorkspace: "layers", previousWorkspace: "layers", quit: "log-in", address: "globe", back: "arrow-left", forward: "arrow-right", reload: "rotate-cw", hardReload: "refresh-cw", home: "house", find: "search",
         zoomIn: "zoom-in", zoomOut: "zoom-out", zoomReset: "search", savePdf: "printer", bookmark: "bookmark", devTools: "code-xml", history: "history", bookmarks: "library", downloads: "download", shield: "shield", performance: "gauge", settings: "settings",
-        palette: "command", split: "columns-2", nextPane: "square-split-horizontal", groupTab: "folder-plus", reader: "book-open-text", translate: "languages", assistant: "sparkles", sessions: "square-stack", readLater: "book-open", extensions: "puzzle", searchTabs: "layers", captureArea: "camera", capturePage: "image", lastTab: "arrow-right" })
+        palette: "command", split: "columns-2", nextPane: "square-split-horizontal", groupTab: "folder-plus", reader: "book-open-text", translate: "languages", assistant: "sparkles", media: "music", control: "cpu", pickElement: "eraser", newIdentity: "venetian-mask", sessions: "square-stack", readLater: "book-open", extensions: "puzzle", searchTabs: "layers", captureArea: "camera", capturePage: "image", lastTab: "arrow-right" })
     function labelOf(action) { return Shortcuts.list().find(c => c.action === action)?.label ?? action; }
-    function isOn(action) { return action === "reader" ? !!currentTab?.reading : action === "split" ? split.includes(currentId) : action === "assistant" ? assistantOpen : action === "readLater" ? (Library.readingRevision, !!currentTab && !currentTab.internal && Library.isInReading(currentTab.url)) : action === "extensions" ? currentTab?.pagePart === "extensions" : action === "settings" ? currentTab?.pageName === "settings" && currentTab.pagePart !== "extensions" : currentTab?.pageName === action; }
+    function isOn(action) { return action === "reader" ? !!currentTab?.reading : action === "split" ? split.includes(currentId) : action === "assistant" ? assistantOpen : action === "media" || action === "control" ? dock === action : action === "readLater" ? (Library.readingRevision, !!currentTab && !currentTab.internal && Library.isInReading(currentTab.url)) : action === "extensions" ? currentTab?.pagePart === "extensions" : action === "settings" ? currentTab?.pageName === "settings" && currentTab.pagePart !== "extensions" : currentTab?.pageName === action; }
 
     // Through the view, which may still wait for an answer.
     function calmly(id, act) { if (views[id]) views[id].whenQuiet(act); else act(); }
@@ -213,8 +254,9 @@ ApplicationWindow {
         duplicateTab: () => tabs.duplicate(currentId), nextTab: () => tabs.step(1), previousTab: () => tabs.step(-1), lastTab: () => tabs.activateAt(-1),
         newWindow: () => App.openWindow(), privateWindow: () => App.openWindow(true), fullscreen: () => toggleFullscreen(),
         palette: () => { palette.active = true; palette.item.show(); }, searchTabs: () => { palette.active = true; palette.item.show("", true); }, readLater: () => readLater(), captureArea: () => ready(captureLoader).area_(), capturePage: () => ready(captureLoader).whole(), extensions: () => openPage("settings/extensions"), split: () => toggleSplit(), nextPane: () => nextPane(), groupTab: () => askGroup(currentId), tabLayout: () => Prefs.set("tabLayout", Prefs.tabLayout === "top" ? "side" : "top"),
-        reader: () => currentTab?.toggleReader(), translate: () => translate(), assistant: () => assistantOpen = !assistantOpen, sessions: () => openPage("settings/sessions"),
-        toggleSidebar: () => Prefs.set("sidebarCollapsed", !Prefs.sidebarCollapsed), nextWorkspace: () => stepSpace(1), previousWorkspace: () => stepSpace(-1), quit: () => App.quit(),
+        reader: () => currentTab?.toggleReader(), translate: () => translate(), assistant: () => assistantOpen = !assistantOpen, media: () => dock = dock === "media" ? "" : "media", control: () => dock = dock === "control" ? "" : "control",
+        pickElement: () => { if (currentTab?.view) currentTab.pick(); else toast(qsTr("Open a web page first"), "info"); }, newIdentity: () => newIdentity(), sessions: () => openPage("settings/sessions"),
+        toggleSidebar: () => { if (cramped && Prefs.tabLayout !== "top") sidebarWanted = !sidebarWanted; else Prefs.set("sidebarCollapsed", !Prefs.sidebarCollapsed); }, nextWorkspace: () => stepSpace(1), previousWorkspace: () => stepSpace(-1), quit: () => App.quit(),
         address: () => addressBar.edit(), back: () => currentTab?.goBack(), forward: () => currentTab?.goForward(), reload: () => reload(false), hardReload: () => reload(true), home: () => goHome(),
         find: () => find.open(), zoomIn: () => currentTab?.setZoom((currentTab.view?.zoomFactor ?? 1) + 0.1), zoomOut: () => currentTab?.setZoom((currentTab.view?.zoomFactor ?? 1) - 0.1), zoomReset: () => currentTab?.setZoom(Prefs.defaultZoom),
         savePdf: () => savePdf(), bookmark: () => toggleBookmark(), devTools: () => openDevTools(), history: () => openPage("history"), bookmarks: () => openPage("bookmarks"), downloads: () => openPage("downloads"),
@@ -242,23 +284,43 @@ ApplicationWindow {
     flags: ownFrame ? Qt.Window | Qt.FramelessWindowHint : Qt.Window
     readonly property bool rounded: ownFrame && visibility === Window.Windowed
     function toggleMaximized() { if (visibility === Window.Maximized) showNormal(); else showMaximized(); }
+    // What menus and panels of glass look through.
+    readonly property var frosting: frost
+    // The picture is held only while glass is open. It lets go before the window
+    // does: an effect that still looks at a window while it goes away crashes.
+    property int glassOpen: 0
+    function openGlass() { ++glassOpen; if (glassOpen === 1) frost.sourceItem = win.contentItem; frost.scheduleUpdate(); }
+    function dropGlass() { glassOpen = -1000; frost.sourceItem = null; } // called by App before the window is deleted
+    function closeGlass() { if (glassOpen > 0 && --glassOpen === 0) frost.sourceItem = null; }
+    Frosting { id: frost; live: false }
     background: Backdrop { radius: win.rounded ? 14 : 0 }
     readonly property bool bare: pageFullscreen
     // Made when first needed, so they do not slow down the start.
-    Loader { id: strip; visible: !win.bare && Prefs.tabLayout === "top"; active: visible || item !== null; width: parent.width; sourceComponent: TabStrip { win: win; keep: win.ownFrame ? 110 : 0 } }
+    Loader { id: strip; visible: !win.bare && win.onTop; active: visible || item !== null; width: parent.width; sourceComponent: TabStrip { win: win; keep: win.ownFrame ? 110 : 0 } }
     readonly property int stripHeight: strip.visible ? strip.height : 0
-    Sidebar { id: side; win: win; visible: !win.bare; y: win.stripHeight; height: parent.height - y }
+    // The bar of icons, or the sidebar with the tabs.
+    readonly property var side: sideBox.item
+    Loader {
+        id: sideBox
+        visible: !win.bare
+        x: win.mirrored ? parent.width - width : 0; y: win.onTop ? marks.y + marks.height : 0
+        width: item?.width ?? 0; height: parent.height - y
+        sourceComponent: win.onTop ? rail : bar
+        Component { id: bar; Sidebar { win: win; height: sideBox.height } }
+        Component { id: rail; Rail { win: win; height: sideBox.height } }
+    }
 
     Item {
         id: toolbar
         visible: !win.bare
-        anchors { left: side.right; right: parent.right }
-        y: win.stripHeight; height: 56
+        x: win.onTop || win.mirrored ? 0 : sideBox.width
+        width: parent.width - (win.onTop ? 0 : sideBox.width)
+        y: win.stripHeight; height: Theme.bar + (win.onTop ? 0 : 6)
         readonly property bool tight: width < 760
         Row {
             id: left
-            x: 4; anchors.verticalCenter: parent.verticalCenter; spacing: 6
-            IconButton { visible: side.compact; anchors.verticalCenter: parent.verticalCenter; width: 34; height: 34; iconName: "panel-left"; tip: qsTr("Sidebar"); onClicked: win.commands.toggleSidebar() }
+            x: win.onTop || win.mirrored ? 8 : 4; anchors.verticalCenter: parent.verticalCenter; spacing: 6
+            IconButton { visible: !win.onTop && (win.side?.compact ?? false); anchors.verticalCenter: parent.verticalCenter; width: 34; height: 34; iconName: "panel-left"; tip: qsTr("Sidebar"); onClicked: win.commands.toggleSidebar() }
             AGlass {
                 width: ways.width + 6; height: 38; radius: Theme.radius + 1; flat: true
                 Row {
@@ -278,9 +340,16 @@ ApplicationWindow {
             id: addressBar
             win: win
             anchors.verticalCenter: parent.verticalCenter
-            readonly property real room: parent.width - left.x - left.width - right.width - 34
-            width: Math.min(780, room)
-            x: Math.max(left.x + left.width + 10, Math.min((parent.width - width) / 2, parent.width - right.width - width - 20))
+            readonly property real room: parent.width - left.x - left.width - right.width - (star.visible ? 72 : 34)
+            width: Prefs.addressWidth === "wide" ? room : Math.min(780, room)
+            x: Math.max(left.x + left.width + (star.visible ? 48 : 10), Math.min((parent.width - width) / 2, parent.width - right.width - width - 20))
+        }
+        IconButton { // left of the address, where the eye looks for it
+            id: star
+            readonly property bool saved: Library.bookmarksRevision, enabled && Library.isBookmarked(win.currentTab.url, win.tabs.workspace)
+            visible: win.onTop; enabled: !!win.currentTab && !win.currentTab.internal
+            anchors { right: addressBar.left; rightMargin: 4; verticalCenter: parent.verticalCenter } width: 34; height: 34
+            iconName: saved ? "bookmark-check" : "bookmark"; active: saved; tip: saved ? qsTr("Remove the bookmark") : qsTr("Bookmark this page") + "  " + Shortcuts.sequence("bookmark"); onClicked: win.toggleBookmark()
         }
         Row {
             id: right
@@ -301,7 +370,9 @@ ApplicationWindow {
                 width: 34; height: 34; iconName: "download"; active: true; tip: qsTr("%1 downloads running").arg(Downloads.active); onClicked: win.openPage("downloads")
                 Rectangle { height: 2; radius: 1; color: Theme.accent; x: 7; y: parent.height - 5; width: (parent.width - 14) * Math.max(0.08, Downloads.progress) }
             }
-            IconButton { id: menuButton; width: 34; height: 34; iconName: "ellipsis"; tip: qsTr("Menu"); onClicked: win.showMainMenu(menuButton) }
+            IconButton { visible: win.onTop; width: 34; height: 34; iconName: "panel-left"; iconColor: Prefs.sidebarCollapsed ? Theme.textFaint : Theme.textMuted; tip: Prefs.sidebarCollapsed ? qsTr("Show the sidebar") : qsTr("Hide the sidebar"); onClicked: win.commands.toggleSidebar() }
+            IconButton { visible: win.currentTab?.audible ?? false; width: 34; height: 34; iconName: "music"; active: win.dock === "media"; tip: qsTr("Media controls") + "  " + Shortcuts.sequence("media"); onClicked: win.commands.media() }
+            IconButton { id: menuButton; width: 34; height: 34; iconName: "menu"; tip: qsTr("Menu"); onClicked: win.showMainMenu(menuButton) }
             Item { visible: controls.active; width: 6; height: 1 }
             Loader { id: controls; active: win.ownFrame && win.stripHeight === 0; visible: active; anchors.verticalCenter: parent.verticalCenter; sourceComponent: WindowControls { win: win } }
         }
@@ -309,16 +380,32 @@ ApplicationWindow {
         TapHandler { onDoubleTapped: win.toggleMaximized() }
         z: -1
     }
+    Loader {
+        id: marks
+        visible: !win.bare && (Prefs.bookmarksBar === "always" || Prefs.bookmarksBar === "newtab" && win.currentTab?.pageName === "newtab" && Library.bookmarksRevision >= 0 && Library.bookmarks(win.tabs.workspace).length > 0)
+        active: visible
+        x: toolbar.x; y: toolbar.y + toolbar.height; width: toolbar.width; height: active ? 34 : 0
+        sourceComponent: BookmarksBar { win: win }
+    }
     Loader { active: win.ownFrame && win.stripHeight > 0 && !win.bare; anchors { right: parent.right; rightMargin: 10 } y: 8; sourceComponent: WindowControls { win: win } }
     Loader { active: win.rounded; anchors.fill: parent; z: 90; sourceComponent: FrameEdges { win: win } }
 
     // ---- pages ----------------------------------------------------------------------------------
     RectangularShadow { visible: !win.bare; anchors.fill: pageArea; radius: Theme.radiusSheet; blur: 30; offset.y: 6; color: Qt.alpha("#000000", Theme.dark ? 0.42 : 0.16) }
+    Room { id: sideRoom; wish: win.side?.wanted ?? 0; direct: win.side?.resizing ?? false }
+    Room { id: dockRoom; wish: win.assistantOpen ? assistant.width + 8 : win.dock !== "" ? dockBox.width + 8 : 0 }
+    component Drawer: Loader { // comes in from the edge beside the page
+        id: drawer
+        property bool open: false
+        visible: open || opacity > 0; active: visible || item !== null
+        opacity: open ? 1 : 0; Behavior on opacity { NumberAnimation { duration: drawer.open ? Theme.normal : Theme.fast } }
+        transform: Translate { x: drawer.open ? 0 : 36 * Theme.travel; Behavior on x { NumberAnimation { duration: drawer.open ? Theme.slow : Theme.normal; easing.type: drawer.open ? Theme.pop : Easing.OutCubic; easing.overshoot: 1 } } }
+    }
     Item {
         id: pageArea
-        anchors { fill: parent; leftMargin: win.bare ? 0 : side.width; topMargin: win.bare ? 0 : toolbar.y + toolbar.height; rightMargin: win.bare ? 0 : assistant.visible ? assistant.width + 16 : 8; bottomMargin: win.bare ? 0 : 8 }
+        anchors { fill: parent; leftMargin: win.bare ? 0 : win.mirrored ? 8 : sideRoom.size; topMargin: win.bare ? 0 : marks.y + marks.height; rightMargin: win.bare ? 0 : (win.mirrored ? sideRoom.size : 8) + dockRoom.size; bottomMargin: win.bare ? 0 : 8 }
         focus: true
-        Rectangle { anchors.fill: parent; color: Theme.page }
+        Rectangle { anchors.fill: parent; visible: !Theme.glassy; color: Theme.page }
         Repeater {
             model: win.tabs
             WebTab { win: win }
@@ -338,21 +425,41 @@ ApplicationWindow {
             x: win.currentTab?.x ?? 0; width: win.currentTab?.width ?? 0
         }
     }
-    Loader {
+    Drawer {
         id: assistant
-        visible: win.assistantOpen && !win.bare; active: visible || item !== null; width: Math.min(360, win.width * 0.4)
-        anchors { right: parent.right; rightMargin: 8; top: pageArea.top; bottom: pageArea.bottom }
+        open: win.assistantOpen && !win.bare; width: Math.min(360, win.width * 0.4)
+        anchors { left: pageArea.right; leftMargin: 8; top: pageArea.top; bottom: pageArea.bottom }
         sourceComponent: AssistantPanel { win: win }
     }
-    PageCorners { visible: !win.bare; anchors.fill: pageArea; radius: Theme.radiusSheet; color: Theme.chrome }
+    Drawer {
+        id: dockBox
+        open: win.dock !== "" && !win.bare; width: Math.min(win.dockShown.startsWith("web:") ? 420 : 340, win.width * 0.45)
+        anchors { left: pageArea.right; leftMargin: 8; top: pageArea.top; bottom: pageArea.bottom }
+        sourceComponent: Dock { win: win }
+    }
+    // Our own glass pages are round themselves.
+    PageCorners { visible: !win.bare && !(Theme.glassy && win.currentTab?.internal && !divider.visible); anchors.fill: pageArea; radius: Theme.radiusSheet; color: Theme.chrome }
     Rectangle { visible: !win.bare; anchors.fill: pageArea; radius: Theme.radiusSheet; color: "transparent"; border.color: Theme.lineStrong }
+    Rectangle { // nobody reads along while another program is in front
+        id: veil
+        readonly property bool on: win.veiled
+        onOnChanged: if (on) { lift.stop(); opacity = 1; } else lift.start() // there at once, gone gently
+        NumberAnimation { id: lift; target: veil; property: "opacity"; to: 0; duration: Theme.normal }
+        opacity: 0; visible: opacity > 0; anchors.fill: pageArea; z: 60; radius: Theme.radiusSheet; color: Theme.base
+        Column { anchors.centerIn: parent; spacing: 12
+            AIcon { anchors.horizontalCenter: parent.horizontalCenter; name: "venetian-mask"; size: 40; color: Theme.accentText }
+            AText { text: qsTr("Hidden while you are away"); color: Theme.textMuted } }
+    }
     Loader { id: captureLoader; active: false; anchors.fill: pageArea; z: 40; sourceComponent: Capture { win: win } }
     Loader { id: previewLoader; active: false; anchors.fill: parent; z: 50; sourceComponent: Item { function show(row) { card.show(row); } TabPreview { id: card; win: win } } }
 
     FindBar { id: find; win: win; anchors { top: pageArea.top; right: pageArea.right; margins: 12 } }
     Rectangle { // address of the link under the pointer
-        readonly property string link: win.currentTab?.hoveredLink ?? ""
-        visible: link !== ""
+        readonly property string now: win.currentTab?.hoveredLink ?? ""
+        property string link
+        onNowChanged: if (now) link = now // the last one stays readable while it fades
+        opacity: now ? 1 : 0; visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: Theme.fast } }
         anchors { left: pageArea.left; bottom: pageArea.bottom; margins: 10 }
         width: Math.min(linkText.implicitWidth + 20, pageArea.width * 0.6); height: 26; radius: Theme.radiusSmall
         color: Theme.raised; border.color: Theme.lineStrong
@@ -361,7 +468,7 @@ ApplicationWindow {
     Loader { id: palette; active: false; sourceComponent: Palette { win: win } }
     Toasts { id: toasts; width: pageArea.width; anchors { bottom: pageArea.bottom; bottomMargin: 22; horizontalCenter: pageArea.horizontalCenter } }
 
-    Loader { id: siteLoader; active: false; sourceComponent: SitePanel { win: win; parent: pageArea; x: Math.min(pageArea.width - width - 8, addressBar.x + addressBar.width - width); y: 4 } }
+    Loader { id: siteLoader; active: false; sourceComponent: SitePanel { win: win; parent: pageArea; x: Math.max(8, Math.min(pageArea.width - width - 8, toolbar.x + addressBar.x + addressBar.width - width - pageArea.x)); y: 4 } }
 
     // ---- menus --------------------------------------------------------------------------------------
     AMenu { id: menu }
@@ -380,6 +487,9 @@ ApplicationWindow {
             { text: qsTr("Command palette"), icon: "command", keys: keysOf("palette"), run: commands.palette },
             { text: qsTr("Reader view"), icon: "book-open-text", keys: keysOf("reader"), enabled: web, checked: !!currentTab?.reading, run: commands.reader },
             { text: qsTr("Translate"), icon: "languages", enabled: web, run: commands.translate },
+            { text: qsTr("Media controls"), icon: "music", keys: keysOf("media"), enabled: web, checked: dock === "media", run: commands.media },
+            { text: qsTr("Control and web apps"), icon: "cpu", keys: keysOf("control"), checked: dock !== "" && dock !== "media", run: commands.control },
+            { text: qsTr("Remove something from the page"), icon: "eraser", keys: keysOf("pickElement"), enabled: web, run: commands.pickElement },
             { text: qsTr("Split view"), icon: "columns-2", keys: keysOf("split"), checked: split.includes(currentId), run: commands.split }, null,
             { text: qsTr("Find in page"), icon: "search", keys: keysOf("find"), enabled: web, run: commands.find },
             { text: qsTr("Zoom in"), icon: "zoom-in", keys: keysOf("zoomIn"), enabled: web, run: commands.zoomIn },

@@ -22,6 +22,8 @@ SettingsSection {
     }
     ACard {
         width: parent.width; title: qsTr("Connections")
+        SwitchRow { label: qsTr("Load links ahead"); note: qsTr("Fetches a page of the same site when the pointer rests on its link, so that it opens at once. Links with a query and links that seem to do something are left alone. Applies to newly loaded pages."); pref: "loadAhead" }
+        SwitchRow { label: qsTr("Stop videos from starting by themselves"); note: qsTr("Sound and video wait for a click."); pref: "blockAutoplay" }
         ASettingRow {
             label: qsTr("HTTP/3"); note: qsTr("Connects faster where a site offers it. Switch it off if pages hang in a network that blocks it. Changes need a restart.")
             ASwitch { Accessible.name: qsTr("HTTP/3"); on: App.http3; onFlipped: v => App.http3 = v }

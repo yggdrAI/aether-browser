@@ -123,7 +123,7 @@ QUrl AddressResolver::asAddress(const QString &raw) const
     return url.isValid() ? url : QUrl();
 }
 
-QUrl AddressResolver::resolve(const QString &raw) const
+QUrl AddressResolver::resolve(const QString &raw, const QString &engine) const
 {
     const QString input = raw.trimmed();
     if (input.isEmpty())
@@ -144,7 +144,7 @@ QUrl AddressResolver::resolve(const QString &raw) const
                     return searchUrl(input.mid(gap + 1).trimmed(), e.value(u"id"_s).toString());
             }
     }
-    return searchUrl(input);
+    return searchUrl(input, engine);
 }
 
 QString AddressResolver::display(const QUrl &url) const

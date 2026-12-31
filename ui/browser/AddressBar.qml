@@ -21,7 +21,7 @@ Rectangle {
 
     function edit() { input.forceActiveFocus(); input.selectAll(); }
     function go(text, background) {
-        const target = Address.resolve(text);
+        const target = Address.resolve(text, win.searchEngine);
         suggestions.close();
         if (String(target) === "") return;
         if (background) win.openTab(target, true);
@@ -55,11 +55,11 @@ Rectangle {
     function choose(hit, background) {
         if (hit.kind === "tab") { suggestions.close(); win.tabs.setCurrent(hit.tabId); win.focusPage(); }
         else if (hit.kind === "command") { suggestions.close(); input.text = address; win.commands[hit.action](); }
-        else if (hit.kind === "suggest") { suggestions.close(); if (background) win.openTab(Address.searchUrl(hit.title), true); else win.go(Address.searchUrl(hit.title)); }
+        else if (hit.kind === "suggest") { suggestions.close(); if (background) win.openTab(Address.searchUrl(hit.title, win.searchEngine), true); else win.go(Address.searchUrl(hit.title, win.searchEngine)); }
         else go(hit.kind === "search" ? input.text : hit.url, background);
     }
 
-    implicitHeight: 38
+    implicitHeight: Theme.control + 4
     radius: Theme.radius + 1
     color: editing ? Theme.raised : hover.hovered ? Theme.pressed : Theme.field
     border.color: editing ? Theme.accentLine : hover.hovered ? Theme.lineStrong : Theme.line
@@ -73,12 +73,19 @@ Rectangle {
 
     // Progress along the lower edge
     Rectangle {
-        visible: bar.tab?.loading ?? false
+        id: line
+        readonly property bool busy: bar.tab?.loading ?? false
+        readonly property real want: busy ? Math.max(8, bar.tab?.progress ?? 0) : 100
+        property real at: 100
+        property bool ahead: false
+        onWantChanged: { ahead = want > at; at = want; } // it never runs backwards
+        Behavior on at { enabled: line.ahead; NumberAnimation { duration: Theme.slow; easing.type: Easing.OutCubic } }
+        opacity: busy ? 1 : 0; visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: line.busy ? Theme.fast : Theme.slow } }
         anchors { bottom: parent.bottom; left: parent.left; leftMargin: 14 }
         height: 2; radius: 1
         gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0; color: Qt.alpha(Theme.accent, 0.15) } GradientStop { position: 1; color: Theme.accentText } }
-        width: (parent.width - 28) * Math.max(8, bar.tab?.progress ?? 0) / 100
-        Behavior on width { NumberAnimation { duration: Theme.normal } }
+        width: (parent.width - 28) * at / 100
     }
 
     IconButton {
@@ -156,7 +163,7 @@ Rectangle {
         IconButton {
             readonly property bool saved: Library.bookmarksRevision, bar.web && Library.isBookmarked(bar.tab.url, bar.win.tabs.workspace)
             width: 28; height: 28; iconSize: 15
-            visible: bar.web
+            visible: bar.web && !bar.win.onTop // there it has a place of its own
             iconName: saved ? "bookmark-check" : "bookmark"; active: saved
             tip: saved ? qsTr("Remove the bookmark") : qsTr("Bookmark this page")
             onClicked: bar.win.toggleBookmark()
@@ -182,6 +189,7 @@ Rectangle {
 
     APopup {
         id: suggestions
+        transformOrigin: Popup.Top
         y: bar.height + 8; padding: 8
         width: bar.width
         focus: false
@@ -196,6 +204,7 @@ Rectangle {
                     width: suggestions.availableWidth; height: 40
                     radius: Theme.radius
                     color: bar.at === index ? Theme.accentSoft : area.containsMouse ? Theme.hover : "transparent"
+                    Behavior on color { ColorAnimation { duration: Theme.fast } }
                     readonly property bool site: ["go", "tab", "bookmark", "history", "reading"].includes(modelData.kind)
                     SiteBadge { visible: hit.site; x: 11; size: 17; anchors.verticalCenter: parent.verticalCenter; host: Theme.bareHost(hit.modelData.kind === "go" ? "https://" + String(hit.modelData.url).replace(/^[a-z]+:\/+/, "") : hit.modelData.url) }
                     AIcon { visible: !hit.site; x: 12; anchors.verticalCenter: parent.verticalCenter; size: 15; color: bar.at === hit.index ? Theme.accentText : Theme.textMuted; name: hit.modelData.kind === "command" ? bar.win.icons[hit.modelData.action] ?? "command" : "search" }

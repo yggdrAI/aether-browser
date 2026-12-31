@@ -47,7 +47,7 @@ SettingsSection {
                 id: detail
                 required property var modelData
                 label: modelData[1]
-                AField { width: 260; Accessible.name: detail.label; text: mine.details[detail.modelData[0]] ?? ""
+                AField { implicitWidth: 260; Accessible.name: detail.label; text: mine.details[detail.modelData[0]] ?? ""
                     onEditingFinished: { const d = Object.assign({}, mine.details); if ((d[detail.modelData[0]] ?? "") === text.trim()) return; d[detail.modelData[0]] = text.trim(); mine.details = d; Vault.saveDetails(d, error => { if (error) section.win.toast(error, "warning"); }); } }
             }
         }

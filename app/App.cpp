@@ -30,7 +30,9 @@
 #include "platform/Updates.h"
 #include "platform/Vault.h"
 #include "browser/Assistant.h"
+#include "BackdropProvider.h"
 #include "browser/Importer.h"
+#include "platform/Desktop.h"
 #include <QDesktopServices>
 #include <QDir>
 #include <QFile>
@@ -112,6 +114,8 @@ App::App(bool safeGraphics, QObject *parent)
     m_updates->startDaily();
     m_assistant = new Assistant(m_settings, m_vault, this);
     m_importer = new Importer(m_library, QDir::homePath(), this);
+    m_importer->connectTo(m_vault, m_profiles);
+    m_desktop = new Desktop(QDir::homePath(), this);
     // Cookies of trackers whose sites were never visited serve nobody here.
     m_purgeTimer.setInterval(60 * 60 * 1000);
     const auto purge = [this] {
@@ -130,8 +134,11 @@ App::App(bool safeGraphics, QObject *parent)
 App::~App()
 {
     // Views must go before the profiles they use.
-    for (Window &w : m_windows)
+    for (Window &w : m_windows) {
+        if (w.window) // glass must not look at a window that is going away
+            QMetaObject::invokeMethod(w.window.data(), "dropGlass");
         delete w.window.data();
+    }
     m_windows.clear();
     m_windowComponent.reset();
     m_engine.reset();
@@ -226,6 +233,7 @@ void App::registerTypes()
     qmlRegisterSingletonInstance(uri, 1, 0, "Updates", m_updates);
     qmlRegisterSingletonInstance(uri, 1, 0, "Assistant", m_assistant);
     qmlRegisterSingletonInstance(uri, 1, 0, "Importer", m_importer);
+    qmlRegisterSingletonInstance(uri, 1, 0, "Desktop", m_desktop);
     qmlRegisterType<CornerCutter>(uri, 1, 0, "CornerCutter");
     qmlRegisterType<WorkspaceTabs>(uri, 1, 0, "WorkspaceTabs");
     qmlRegisterUncreatableType<BrowserWindow>(uri, 1, 0, "BrowserWindow", u"made by App"_s);
@@ -258,6 +266,7 @@ bool App::start(const LaunchRequest &request)
     registerTypes();
     m_engine = std::make_unique<QQmlApplicationEngine>();
     m_engine->addImageProvider(u"lucide"_s, new IconProvider);
+    m_engine->addImageProvider(u"blurred"_s, new BackdropProvider);
     m_windowComponent = std::make_unique<QQmlComponent>(m_engine.get());
     m_windowComponent->loadFromModule("Aether.UI", "BrowserWindow");
     if (m_windowComponent->isError()) {
@@ -377,18 +386,21 @@ void App::windowClosed(QObject *controller)
     const bool keepsSession = normal == 1 && !wasPrivate;
     Window gone = std::move(*it);
     m_windows.erase(it);
-    if (gone.window)
+    if (gone.window) {
+        QMetaObject::invokeMethod(gone.window.data(), "dropGlass");
         gone.window->deleteLater();
+    }
     // The controller outlives the views that are bound to it.
     BrowserWindow *c = gone.controller.release();
     QTimer::singleShot(500, this, [this, c, wasPrivate] {
+        const QString own = wasPrivate ? c->profileFor({}) : QString();
         delete c;
         const bool left = std::any_of(m_windows.begin(), m_windows.end(),
                                       [](const Window &w) { return w.controller->isPrivate(); });
-        if (wasPrivate && !left) {
-            m_profiles->end(u"@private"_s);
+        if (wasPrivate)
+            m_profiles->end(own);
+        if (wasPrivate && !left)
             m_shield->forgetPrivate();
-        }
     });
     if (keepsSession)
         m_sessionTimer.stop();
@@ -479,6 +491,16 @@ QString App::readerScript() const
         if (QFile f(name); f.open(QIODevice::ReadOnly))
             out += QString::fromUtf8(f.readAll()) + u'\n';
     return u"(()=>{"_s + out + u"})()";
+}
+
+QString App::pageTool(const QString &name) const
+{
+    static QHash<QString, QString> known;
+    if (!known.contains(name)) {
+        QFile f(u":/scripts/"_s + name + u".js");
+        known[name] = f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+    }
+    return known[name];
 }
 
 QString App::loginScript() const

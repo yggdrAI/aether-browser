@@ -27,7 +27,7 @@ APopup {
     width: 420
     onAboutToShow: answered = false
     onClosed: if (!answered) cancelled()
-    Overlay.modal: Rectangle { color: Theme.scrim }
+    Overlay.modal: Rectangle { color: Theme.scrim; Behavior on opacity { NumberAnimation { duration: Theme.normal } } }
     contentItem: Column {
         spacing: Theme.gap3
         AText { visible: text !== ""; width: parent.width; text: dialog.title; font.pixelSize: Theme.title; font.weight: Font.DemiBold; wrapMode: Text.Wrap; maximumLineCount: 3 }

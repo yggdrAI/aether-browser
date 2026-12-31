@@ -100,6 +100,7 @@ public:
     // Mozilla's Readability with the code that shows its result.
     Q_INVOKABLE QString readerScript() const;
     Q_INVOKABLE QString loginScript() const;
+    Q_INVOKABLE QString pageTool(const QString &name) const; // sites, media or picker
     // A folder or .zip the engine can install, made from a .crx if need be; empty if unusable.
     Q_INVOKABLE QString extensionSource(const QUrl &file) const;
     Q_INVOKABLE QString uniqueId() const { static int n = 0; return QString::number(++n); }
@@ -166,6 +167,7 @@ private:
     class Suggestions *m_suggestions;
     class Assistant *m_assistant;
     class Importer *m_importer;
+    class Desktop *m_desktop;
     QTimer m_sessionTimer, m_purgeTimer;
     bool m_quitting = false, m_firstPage = true, m_crashedBefore = false;
 };

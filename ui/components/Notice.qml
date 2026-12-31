@@ -15,7 +15,9 @@ Item {
     anchors.horizontalCenter: parent?.horizontalCenter
     RectangularShadow { anchors.fill: bg; radius: bg.radius; blur: 40; offset.y: 14; color: Theme.shadow }
     y: 0
-    NumberAnimation on opacity { from: 0; to: 1; duration: Theme.normal }
+    Enter { id: arrive; item: notice; rise: -14 }
+    onVisibleChanged: if (visible) arrive.play()
+    Component.onCompleted: if (visible) arrive.play()
     Rectangle { id: bg; anchors.fill: parent; radius: Theme.radius + 5; color: Theme.raised; border.color: Theme.lineStrong; Rectangle { x: parent.radius; width: parent.width - 2 * x; height: 1; color: Theme.shine; opacity: 0.6 } }
     MouseArea { anchors.fill: parent } // clicks do not reach the page
     Row {

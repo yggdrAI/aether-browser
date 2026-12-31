@@ -8,6 +8,7 @@ import Aether.UI
 ASegments {
     id: sections
     required property var host
+    width: Math.min(implicitWidth, parent?.width ?? implicitWidth)
     value: host.tab?.pageName
     options: [{ value: "bookmarks", label: qsTr("Bookmarks"), icon: "bookmark" }, { value: "reading", label: qsTr("Reading list"), icon: "book-open" },
         { value: "history", label: qsTr("History"), icon: "history" }, { value: "downloads", label: qsTr("Downloads"), icon: "download" }]

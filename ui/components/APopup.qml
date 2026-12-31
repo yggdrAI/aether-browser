@@ -14,8 +14,22 @@ Popup {
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     background: Item {
         RectangularShadow { anchors.fill: panel; radius: panel.radius; blur: 44; offset.y: 16; color: Theme.shadow }
+        // The glass looks at the window as it was when this opened.
+        readonly property var behind: Theme.frosted && GraphicsInfo.api !== GraphicsInfo.Software ? Window.window?.frosting ?? null : null
+        id: back
+        Loader {
+            anchors.fill: parent; active: back.behind !== null && popup.visible
+            sourceComponent: Frost {
+                // Held while this is open, whichever way it goes away.
+                readonly property var host: Window.window
+                property var held: null
+                Component.onCompleted: { held = host; held?.openGlass(); }
+                Component.onDestruction: held?.closeGlass()
+                behind: back.behind; radius: panel.radius; follow: [popup.x, popup.y, popup.width, popup.height] }
+        }
         Rectangle {
             id: panel
+            visible: back.behind === null
             anchors.fill: parent
             radius: Theme.radius + 5
             gradient: Gradient { GradientStop { position: 0; color: Qt.lighter(Theme.raised, Theme.dark ? 1.18 : 1) } GradientStop { position: 0.5; color: Theme.raised } }
@@ -25,7 +39,10 @@ Popup {
     }
     enter: Transition {
         NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.fast }
-        NumberAnimation { property: "scale"; from: 0.965; to: 1; duration: Theme.normal; easing.type: Theme.ease }
+        NumberAnimation { property: "scale"; from: Theme.shrunk(0.94); to: 1; duration: Theme.normal; easing.type: Theme.pop; easing.overshoot: Theme.bounce }
     }
-    exit: Transition { NumberAnimation { property: "opacity"; to: 0; duration: Theme.fast } }
+    exit: Transition { // leaving is quicker than coming
+        NumberAnimation { property: "opacity"; to: 0; duration: Theme.fast }
+        NumberAnimation { property: "scale"; to: Theme.shrunk(0.98); duration: Theme.fast; easing.type: Easing.InCubic }
+    }
 }

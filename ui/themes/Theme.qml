@@ -9,13 +9,23 @@ import Aether.Core
 QtObject {
     id: theme
 
-    readonly property bool dark: Prefs.theme !== "light"
+    readonly property bool dark: Prefs.theme === "auto" ? Desktop.dark : Prefs.theme !== "light"
     onDarkChanged: App.setTheme(dark)
-    Component.onCompleted: App.setTheme(dark)
+    Component.onCompleted: { App.setTheme(dark); look(); }
+
+    // ---- the desktop ----
+    readonly property bool wantsDesktop: Prefs.colours === "wallpaper" || Prefs.backdrop === "wallpaper"
+    onWantsDesktopChanged: look()
+    function look() { if (wantsDesktop) Desktop.refresh(); }
+    // Colours that are followed go before those of a workspace.
+    readonly property bool follows: Prefs.colours === "wallpaper" && Desktop.wallpaper !== "" || Prefs.colours === "desktop" && Desktop.systemAccent.valid
+    readonly property color followed: Prefs.colours === "wallpaper" ? Desktop.accent : Desktop.systemAccent
+    readonly property string backdropFile: Prefs.backdrop === "wallpaper" ? Desktop.wallpaper : Prefs.backdrop === "picture" ? Prefs.backdropPicture : ""
+    readonly property string backdropSource: backdropFile ? "image://blurred/" + Math.round(Prefs.backdropBlur) + "/" + encodeURIComponent(backdropFile) + "?" + Desktop.revision : ""
 
     // Set by the active window from its workspace.
     property color workspaceAccent: Prefs.accent
-    readonly property color accent: Prefs.workspaceAccents ? workspaceAccent : Prefs.accent
+    property color accent: follows ? followed : Prefs.workspaceAccents ? workspaceAccent : Prefs.accent
     readonly property color accentCool: Qt.hsva((accent.hsvHue - 0.09 + 1) % 1, accent.hsvSaturation, accent.hsvValue, 1)
     readonly property color accentSoft: Qt.alpha(accent, dark ? 0.18 : 0.14)
     readonly property color accentLine: Qt.alpha(accent, 0.55)
@@ -29,10 +39,16 @@ QtObject {
 
     // Surfaces, from back to front.
     readonly property bool glass: Prefs.translucent
-    readonly property color base: dark ? Prefs.surfaceColor : "#e9e8f0"
+    readonly property bool toned: Prefs.colours === "wallpaper" && Desktop.wallpaper !== ""
+    Behavior on accent { enabled: theme.settled && theme.moving; ColorAnimation { duration: theme.slow } }
+    Behavior on base { enabled: theme.settled && theme.moving; ColorAnimation { duration: theme.slow } }
+    property color base: dark ? (toned ? Desktop.darkTone : Prefs.surfaceColor) : toned ? Desktop.lightTone : Prefs.lightColor
     function lift(amount) { return Qt.tint(base, Qt.rgba(0.74, 0.73, 0.86, amount)); }
     readonly property color chrome: Qt.alpha(base, glass ? Prefs.glassOpacity : 1)
-    readonly property color page: dark ? lift(0.028) : "#f7f6fb"
+    readonly property color page: dark ? lift(0.028) : Qt.tint(base, "#a6ffffff")
+    // The page of our own pages: a pane of the same glass, or solid.
+    readonly property bool glassy: Prefs.glassPages && !strong && (glass || backdropFile !== "")
+    readonly property color sheet: glassy ? Qt.alpha(page, dark ? 0.5 : 0.62) : page
     readonly property color card: dark ? lift(0.062) : "#ffffff"
     readonly property color raised: dark ? lift(0.115) : "#ffffff"
     readonly property color field: dark ? Qt.alpha("#ffffff", 0.055) : Qt.alpha("#17132b", 0.06)
@@ -47,6 +63,9 @@ QtObject {
     readonly property color shine: dark ? Qt.alpha("#ffffff", strong ? 0 : 0.17) : Qt.alpha("#ffffff", 0.9)
     readonly property color glow: Qt.alpha(accent, dark ? 0.20 : 0.14)
     readonly property color glowCool: Qt.alpha(accentCool, dark ? 0.11 : 0.10)
+    // Frosted glass, where something is behind it: menus, panels, the new tab page.
+    readonly property bool frosted: Prefs.frost && !strong
+    readonly property color frostTint: Qt.alpha(dark ? Qt.tint(base, "#14ffffff") : "#ffffff", Prefs.glassTint)
     // Parts of a whole in charts, in this order; checked for colour blindness.
     readonly property var series: dark ? ["#8b6cf0", "#199e96", "#c98500", "#d55181"] : ["#6d4be0", "#0e8f86", "#b86e00", "#c23a6b"]
     readonly property color scrim: Qt.alpha("#050409", 0.55)
@@ -62,7 +81,7 @@ QtObject {
     readonly property color bad: dark ? "#fb7185" : "#be123c"
 
     // Type
-    readonly property string sans: "Inter"
+    readonly property string sans: Prefs.font || "Inter"
     readonly property string mono: "monospace"
     readonly property int tiny: Math.round(11 * Prefs.textScale)
     readonly property int small: Math.round(12 * Prefs.textScale)
@@ -84,14 +103,22 @@ QtObject {
     readonly property int radius: Math.round(11 * bend)
     readonly property int radiusLarge: Math.round(18 * bend)
     readonly property int radiusSheet: Math.round(14 * bend) // the page itself
-    readonly property int control: 34
+    readonly property int control: Prefs.density === "compact" ? 30 : Prefs.density === "roomy" ? 38 : 34
+    readonly property int bar: Prefs.density === "compact" ? 44 : Prefs.density === "roomy" ? 58 : 50 // the toolbar
 
     // Motion; all zero when animations are off.
     readonly property bool moving: Prefs.animations && !App.reducedMotion
+    // How things move: gently, with a small spring, or calmly (most only fade).
     readonly property int ease: Easing.OutQuint
-    readonly property int fast: moving ? 120 : 0
-    readonly property int normal: moving ? 220 : 0
-    readonly property int slow: moving ? 380 : 0
+    readonly property int pop: Prefs.motionStyle === "lively" ? Easing.OutBack : Easing.OutQuint
+    readonly property real bounce: 1.4
+    readonly property real travel: moving && Prefs.motionStyle !== "fade" ? 1 : 0
+    function shrunk(scale) { return 1 - (1 - scale) * travel; } // the size something grows from
+    property bool settled: false // the first window stands; from now on changes may move
+    readonly property Timer settling: Timer { interval: 900; running: true; onTriggered: theme.settled = true }
+    readonly property int fast: moving ? Math.round(120 * Prefs.motion) : 0
+    readonly property int normal: moving ? Math.round(220 * Prefs.motion) : 0
+    readonly property int slow: moving ? Math.round(380 * Prefs.motion) : 0
 
     readonly property var accents: ["#8b5cf6", "#6366f1", "#3b82f6", "#06b6d4", "#10b981", "#f59e0b", "#f43f5e", "#ec4899"]
 
@@ -102,11 +129,26 @@ QtObject {
     // Whole looks; each one only sets what can also be set one by one.
     readonly property var looks: [
         { name: qsTr("Aether"), theme: "dark", accent: "#8b5cf6", surfaceColor: "#0c0c10", scene: "horizon" },
-        { name: qsTr("Midnight"), theme: "dark", accent: "#3b82f6", surfaceColor: "#070b16", scene: "horizon" },
+        { name: qsTr("Midnight"), theme: "dark", accent: "#3b82f6", surfaceColor: "#070b16", scene: "aurora" },
         { name: qsTr("Ember"), theme: "dark", accent: "#f59e0b", surfaceColor: "#101113", scene: "dawn" },
-        { name: qsTr("Moss"), theme: "dark", accent: "#10b981", surfaceColor: "#08100c", scene: "dawn" },
+        { name: qsTr("Moss"), theme: "dark", accent: "#10b981", surfaceColor: "#08100c", scene: "peaks" },
+        { name: qsTr("Redline"), theme: "dark", accent: "#ff2d55", surfaceColor: "#100609", scene: "dawn" },
+        { name: qsTr("Neon"), theme: "dark", accent: "#00e5ff", surfaceColor: "#0a0618", scene: "aurora" },
+        { name: qsTr("Synthwave"), theme: "dark", accent: "#ff4fd8", surfaceColor: "#160a26", scene: "horizon" },
+        { name: qsTr("Reactor"), theme: "dark", accent: "#a3ff12", surfaceColor: "#0a0f06", scene: "peaks" },
+        { name: qsTr("Fjord"), theme: "dark", accent: "#7fb7d6", surfaceColor: "#141a22", scene: "peaks" },
+        { name: qsTr("Velvet"), theme: "dark", accent: "#e0709b", surfaceColor: "#170b13", scene: "dawn" },
+        { name: qsTr("Copper"), theme: "dark", accent: "#d98a5b", surfaceColor: "#15100c", scene: "horizon" },
+        { name: qsTr("Lagoon"), theme: "dark", accent: "#2dd4bf", surfaceColor: "#06131a", scene: "aurora" },
         { name: qsTr("Ink"), theme: "dark", accent: "#6366f1", surfaceColor: "#000000", scene: "plain" },
-        { name: qsTr("Daylight"), theme: "light", accent: "#8b5cf6", surfaceColor: "#0c0c10", scene: "dawn" }]
+        { name: qsTr("Steel"), theme: "dark", accent: "#94a3b8", surfaceColor: "#0f1216", scene: "plain" },
+        { name: qsTr("Daylight"), theme: "light", accent: "#8b5cf6", lightColor: "#e9e8f0", scene: "dawn" },
+        { name: qsTr("Blossom"), theme: "light", accent: "#e0568f", lightColor: "#f3e6ec", scene: "aurora" },
+        { name: qsTr("Mint"), theme: "light", accent: "#0f9f7a", lightColor: "#e3f0ea", scene: "peaks" },
+        { name: qsTr("Sky"), theme: "light", accent: "#2f7fe0", lightColor: "#e4ecf6", scene: "aurora" },
+        { name: qsTr("Paper"), theme: "light", accent: "#a5673f", lightColor: "#f1ebe1", scene: "plain" }]
+    function isLook(l) { return Object.keys(l).every(k => k === "name" || Prefs[k] === l[k]) && Prefs.colours === "own"; }
+    function putOn(l) { for (const k in l) if (k !== "name") Prefs.set(k, l[k]); Prefs.set("colours", "own"); }
 
     function bytes(n) {
         if (!(n > 0)) return "0 MB";

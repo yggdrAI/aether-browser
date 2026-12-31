@@ -30,5 +30,5 @@ private:
     Workspaces *m_workspaces;
     TabModel m_tabs;
     bool m_private;
-    QString m_fixedProfile;
+    QString m_fixedProfile, m_ownPrivate;
 };

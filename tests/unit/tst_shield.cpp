@@ -169,6 +169,49 @@ private Q_SLOTS:
         QVERIFY(!shield->isUnwantedNavigation(QUrl(u"https://bait.example/x"_s), from, false));
     }
 
+    // Between everything and nothing: trackers stay out, the page stays whole.
+    void gentleKeepsPagesWhole()
+    {
+        const QUrl page(u"https://news.example/"_s);
+        const bool ad = ask("https://ads.example/ad.js").block, tracker = ask("https://tracker.example/t.js").block;
+        rules->set(u"news.example"_s, u"*"_s, u"shield"_s, u"gentle"_s, true);
+        QCOMPARE(shield->levelFor(page), u"gentle"_s);
+        QVERIFY(!ask("https://ads.example/ad.js").block);
+        QCOMPARE(ask("https://tracker.example/t.js").block, tracker);
+        QVERIFY(ad);
+        QVERIFY(shield->pageScript(page).isEmpty() && shield->cosmeticScript(page).isEmpty());
+        rules->resetSite(u"news.example"_s);
+    }
+
+    // X may refuse a sign-in when the values are altered. Blocking is not affected.
+    void xGetsRealValues()
+    {
+        const QString script = shield->fingerprintScript();
+        QVERIFY(script.contains(u"[\"x.com\",\"twitter.com\"]"_s));
+        QCOMPARE(shield->levelFor(QUrl(u"https://x.com/"_s)), u"standard"_s);
+        rules->set(u"news.example"_s, u"*"_s, u"shield"_s, u"gentle"_s, true);
+        QVERIFY(shield->fingerprintScript().contains(u"[\"x.com\",\"twitter.com\",\"news.example\"]"_s));
+        rules->resetSite(u"news.example"_s);
+    }
+
+    void singleScripts()
+    {
+        const QUrl page(u"https://news.example/"_s);
+        shield->beginPage(page, false, {});
+        shield->shouldBlock({.url = QUrl(u"https://cdn.example/a/widget.js?v=3"_s), .page = page, .category = u"script"_s, .type = "script"});
+        const QVariantList seen = shield->scriptsOn(page, false);
+        QCOMPARE(seen.size(), 1);
+        QCOMPARE(seen[0].toMap()[u"url"_s].toString(), u"https://cdn.example/a/widget.js"_s);
+        const QString rule = u"||cdn.example/a/widget.js^$script,domain=news.example"_s;
+        lists->addCustomRule(rule);
+        QTRY_VERIFY(ask("https://cdn.example/a/widget.js?v=4").block);
+        QVERIFY(!ask("https://cdn.example/a/other.js").block);
+        QVERIFY(!ask("https://cdn.example/a/widget.js", "https://else.example/").block);
+        lists->removeCustomRule(rule);
+        QTRY_VERIFY(!ask("https://cdn.example/a/widget.js").block);
+        QVERIFY(!lists->customRules().contains(u"widget"));
+    }
+
     void cosmetics()
     {
         const QUrl page(u"https://news.example/"_s);

@@ -24,6 +24,11 @@ public:
     Q_INVOKABLE void reset(const QString &key);
     Q_INVOKABLE QVariant defaultValue(const QString &key) const { return defaults().value(key); }
 
+    // The changed settings as a file, to carry a set-up elsewhere. Loading one
+    // replaces all others; it returns how many were taken, or -1.
+    Q_INVOKABLE bool saveTo(const QUrl &file) const;
+    Q_INVOKABLE int loadFrom(const QUrl &file);
+
     static const QVariantMap &defaults();
 
 Q_SIGNALS:

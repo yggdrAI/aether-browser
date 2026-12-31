@@ -79,6 +79,10 @@ FilterLists::FilterLists(Database *db, Settings *settings, const QString &dataDi
         {"ublock-privacy", "uBlock privacy", "https://ublockorigin.github.io/uAssets/filters/privacy.min.txt", "trackers", true},
         {"adguard-url-tracking", "AdGuard URL tracking protection", "https://filters.adtidy.org/extension/ublock/filters/17.txt", "trackers", true},
         {"ublock-badware", "uBlock badware risks", "https://ublockorigin.github.io/uAssets/filters/badware.min.txt", "malware", true},
+        {"peter-lowe", "Peter Lowe's ad and tracking servers", "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=adblockplus&showintro=0&mimetype=plaintext", "ads", true},
+        {"phishing", "Phishing sites", "https://malware-filter.gitlab.io/malware-filter/phishing-filter-ag.txt", "malware", true},
+        {"cookie-banners", "Cookie banners", "https://secure.fanboy.co.nz/fanboy-cookiemonster_ubo.txt", "social", false},
+        {"ublock-annoyances", "uBlock annoyances", "https://ublockorigin.github.io/uAssets/filters/annoyances.min.txt", "social", false},
     };
     for (const Builtin &b : builtins)
         db->run(u"INSERT INTO filter_lists(id, title, url, category, enabled, builtin) VALUES(?,?,?,?,?,1)"
@@ -179,6 +183,7 @@ QString FilterLists::filePath(const QString &id) const { return m_dir + u'/' + i
 void FilterLists::touch(int row)
 {
     Q_EMIT dataChanged(index(row), index(row));
+    ++m_revision;
     Q_EMIT statusChanged();
 }
 
@@ -262,6 +267,7 @@ void FilterLists::finished(const QString &id, QNetworkReply *reply)
     --m_downloads;
     const int row = rowOf(id);
     if (row < 0) {
+        ++m_revision;
         Q_EMIT statusChanged();
         return;
     }
@@ -285,6 +291,12 @@ void FilterLists::finished(const QString &id, QNetworkReply *reply)
     }
     store(row);
     touch(row);
+}
+
+bool FilterLists::isEnabled(const QString &id) const
+{
+    const auto l = std::find_if(m_lists.begin(), m_lists.end(), [&](const List &e) { return e.id == id; });
+    return l != m_lists.end() && l->enabled;
 }
 
 void FilterLists::setEnabled(const QString &id, bool enabled)
@@ -337,6 +349,7 @@ void FilterLists::removeList(const QString &id)
     m_db->run(u"DELETE FROM filter_lists WHERE id=?"_s, {id});
     QFile::remove(filePath(id));
     m_compileTimer.start();
+    ++m_revision;
     Q_EMIT statusChanged();
 }
 
@@ -374,6 +387,13 @@ void FilterLists::addCustomRule(const QString &rule)
     saveCustomRules(text + rule + u'\n');
 }
 
+void FilterLists::removeCustomRule(const QString &rule)
+{
+    QStringList lines = m_customRules.split(u'\n');
+    if (lines.removeAll(rule))
+        saveCustomRules(lines.join(u'\n'));
+}
+
 void FilterLists::recompile()
 {
     if (m_compiling) {
@@ -381,6 +401,7 @@ void FilterLists::recompile()
         return;
     }
     m_compiling = true;
+    ++m_revision;
     Q_EMIT statusChanged();
 
     using Engines = QHash<QString, std::shared_ptr<FilterEngine>>;
@@ -395,6 +416,7 @@ void FilterLists::recompile()
         watcher->deleteLater();
         m_compiling = false;
         Q_EMIT enginesChanged();
+        ++m_revision;
         Q_EMIT statusChanged();
         if (std::exchange(m_compileAgain, false))
             recompile();

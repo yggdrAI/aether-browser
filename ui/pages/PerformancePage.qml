@@ -58,10 +58,10 @@ APage {
             x: 28; y: 28; width: parent.width - 56; spacing: 26
             Flow {
                 width: parent.width; spacing: 0
-                Figure { width: dash.width * (page.narrow ? 1 : 0.34); big: true; chosen: page.series === "memory"; label: qsTr("Memory"); value: Theme.bytes(Resources.memory); note: (Resources.exact ? "" : qsTr("partly estimated · ")) + qsTr("%1 % of %2").arg((Resources.memory / Math.max(1, Resources.systemMemory) * 100).toFixed(1)).arg(Theme.bytes(Resources.systemMemory)); onClicked: page.series = "memory" }
-                Figure { width: dash.width * (page.narrow ? 0.5 : 0.22); chosen: page.series === "cpu"; label: qsTr("Processor"); value: Resources.cpu.toFixed(1) + " %"; note: qsTr("of all cores"); onClicked: page.series = "cpu" }
-                Figure { width: dash.width * (page.narrow ? 0.5 : 0.22); chosen: page.series === "gpu"; enabled: Resources.gpu >= 0; label: qsTr("Graphics"); value: Resources.gpu < 0 ? "–" : Resources.gpu.toFixed(1) + " %"; note: Resources.gpu < 0 ? qsTr("the driver tells nothing") : qsTr("%1 of its memory").arg(Theme.bytes(Resources.gpuMemory)); onClicked: page.series = "gpu" }
-                Figure { width: dash.width * (page.narrow ? 0.5 : 0.22); passive: true; label: qsTr("Tabs"); value: page.rows.length; note: page.asleep ? qsTr("%1 asleep").arg(page.asleep) : qsTr("none asleep") }
+                Figure { height: page.narrow ? 114 : 96; width: dash.width * (page.narrow ? 1 : 0.34); big: true; chosen: page.series === "memory"; label: qsTr("Memory"); value: Theme.bytes(Resources.memory); note: (Resources.exact ? "" : qsTr("partly estimated · ")) + qsTr("%1 % of %2").arg((Resources.memory / Math.max(1, Resources.systemMemory) * 100).toFixed(1)).arg(Theme.bytes(Resources.systemMemory)); onClicked: page.series = "memory" }
+                Figure { height: page.narrow ? 114 : 96; width: dash.width * (page.narrow ? 0.333 : 0.22); chosen: page.series === "cpu"; label: qsTr("Processor"); value: Resources.cpu.toFixed(1) + " %"; note: qsTr("of all cores"); onClicked: page.series = "cpu" }
+                Figure { height: page.narrow ? 114 : 96; width: dash.width * (page.narrow ? 0.333 : 0.22); chosen: page.series === "gpu"; enabled: Resources.gpu >= 0; label: qsTr("Graphics"); value: Resources.gpu < 0 ? "–" : Resources.gpu.toFixed(1) + " %"; note: Resources.gpu < 0 ? qsTr("the driver tells nothing") : qsTr("%1 of its memory").arg(Theme.bytes(Resources.gpuMemory)); onClicked: page.series = "gpu" }
+                Figure { height: page.narrow ? 114 : 96; width: dash.width * (page.narrow ? 0.333 : 0.22); passive: true; label: qsTr("Tabs"); value: page.rows.length; note: page.asleep ? qsTr("%1 asleep").arg(page.asleep) : qsTr("none asleep") }
             }
             TrendLine {
                 width: parent.width; implicitHeight: 190; capacity: 150
@@ -78,22 +78,24 @@ APage {
         width: parent.width; title: qsTr("Tabs"); note: page.rows.some(r => r.shared) ? qsTr("* Shares its process with another tab of the same site; the memory is that of the process.") : ""
         spacing: 2
         AText { visible: !page.rows.length; text: qsTr("No web pages open in this window."); color: Theme.textFaint; height: 34 }
-        Repeater {
-            model: page.rows
+        Rows {
+            id: tabRows
+            rows: page.rows
             Rectangle {
                 id: row
-                required property var modelData
+                required property int index
+                readonly property var modelData: tabRows.at(index)
                 readonly property bool sleeping: modelData.state === "discarded" || modelData.state === "unloaded"
                 x: -10; width: parent.width + 20; height: 50; radius: Theme.radius; color: over.hovered ? Theme.hover : "transparent"
                 HoverHandler { id: over }
                 TapHandler { onTapped: page.win.tabs.setCurrent(row.modelData.id) }
                 SiteBadge { x: 12; size: 20; icon: row.modelData.icon; host: row.modelData.host; anchors.verticalCenter: parent.verticalCenter; opacity: row.sleeping ? 0.5 : 1 }
                 Column {
-                    x: 44; width: parent.width - x - 400 + (page.narrow ? 150 : 0); anchors.verticalCenter: parent.verticalCenter; spacing: 1
+                    x: 44; width: (page.narrow ? mem.visible ? mem.x : tools.x : mem.x - 134) - x - 10; anchors.verticalCenter: parent.verticalCenter; spacing: 1
                     AText { width: parent.width; text: row.modelData.title; color: row.sleeping ? Theme.textMuted : Theme.text }
                     AText {
                         width: parent.width; font.pixelSize: Theme.tiny; color: row.modelData.heavy ? Theme.warning : Theme.textFaint
-                        text: [row.modelData.host, row.modelData.heavy, ({ active: row.modelData.current ? qsTr("in use") : row.modelData.awake ? qsTr("awake: %1").arg(row.modelData.awake) : qsTr("in the background"), frozen: qsTr("paused"), discarded: qsTr("asleep"), unloaded: qsTr("not loaded yet") })[row.modelData.state] ?? ""].filter(Boolean).join("  ·  ")
+                        text: [mem.visible || !row.modelData.memory ? row.modelData.host : Theme.bytes(row.modelData.memory), row.modelData.heavy, ({ active: row.modelData.current ? qsTr("in use") : row.modelData.awake ? qsTr("awake: %1").arg(row.modelData.awake) : qsTr("in the background"), frozen: qsTr("paused"), discarded: qsTr("asleep"), unloaded: qsTr("not loaded yet") })[row.modelData.state] ?? ""].filter(Boolean).join("  ·  ")
                     }
                 }
                 Rectangle { // share of the heaviest tab
@@ -101,8 +103,8 @@ APage {
                     anchors { right: mem.left; rightMargin: 14; verticalCenter: parent.verticalCenter } width: 120; height: 4; radius: 2; color: Theme.field
                     Rectangle { height: 4; radius: 2; color: Theme.series[0]; width: parent.width * row.modelData.memory / Math.max(1, page.rows[0]?.memory ?? 1); Behavior on width { NumberAnimation { duration: Theme.slow } } }
                 }
-                AText { id: mem; anchors.right: cpu.left; height: parent.height; width: 82; horizontalAlignment: Text.AlignRight; text: row.modelData.memory ? Theme.bytes(row.modelData.memory) + (row.modelData.shared ? " *" : "") : "–" }
-                AText { id: cpu; anchors { right: tools.left; rightMargin: 10 } height: parent.height; width: 60; horizontalAlignment: Text.AlignRight; color: Theme.textMuted; text: row.modelData.memory ? row.modelData.cpu.toFixed(1) + " %" : "" }
+                AText { id: mem; visible: row.width > 430; anchors.right: cpu.left; height: parent.height; width: 82; horizontalAlignment: Text.AlignRight; text: row.modelData.memory ? Theme.bytes(row.modelData.memory) + (row.modelData.shared ? " *" : "") : "–" }
+                AText { id: cpu; visible: mem.visible; anchors { right: tools.left; rightMargin: 10 } height: parent.height; width: 60; horizontalAlignment: Text.AlignRight; color: Theme.textMuted; text: row.modelData.memory ? row.modelData.cpu.toFixed(1) + " %" : "" }
                 Row {
                     id: tools
                     anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
@@ -133,15 +135,17 @@ APage {
     ACard {
         width: parent.width; spacing: 0
         FoldHead { width: parent.width; text: qsTr("%1 processes").arg(Resources.processes.length); open: page.details; onClicked: page.details = !page.details }
-        Repeater {
-            model: page.details ? Resources.processes : []
+        Rows {
+            id: procRows
+            rows: page.details ? Resources.processes : []
             Item {
                 id: proc
-                required property var modelData
+                required property int index
+                readonly property var modelData: procRows.at(index)
                 width: parent.width; height: 32
                 Rectangle { width: parent.width; height: 1; color: Theme.line; opacity: 0.6 }
                 AText { height: parent.height; text: page.kinds[proc.modelData.kind] ?? proc.modelData.kind; font.pixelSize: Theme.small }
-                AText { x: 200; height: parent.height; text: proc.modelData.pid; font { pixelSize: Theme.small; family: Theme.mono } color: Theme.textFaint }
+                AText { x: page.narrow ? 150 : 200; visible: parent.width > 340; height: parent.height; text: proc.modelData.pid; font { pixelSize: Theme.small; family: Theme.mono } color: Theme.textFaint }
                 AText { anchors { right: parent.right; rightMargin: 90 } height: parent.height; text: Theme.bytes(proc.modelData.memory); font.pixelSize: Theme.small }
                 AText { anchors.right: parent.right; height: parent.height; text: proc.modelData.cpu.toFixed(1) + " %"; font.pixelSize: Theme.small; color: Theme.textMuted }
             }

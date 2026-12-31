@@ -1,0 +1,11 @@
+<!-- SPDX-FileCopyrightText: 2026 AETHER contributors -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <style name="Aether" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#bba6ff</item>
+        <item name="android:windowBackground">#100f19</item>
+        <item name="android:navigationBarColor">#100f19</item>
+        <item name="android:statusBarColor">#100f19</item>
+    </style>
+</resources>

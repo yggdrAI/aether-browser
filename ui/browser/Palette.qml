@@ -17,7 +17,8 @@ APopup {
     x: Math.round((parent.width - width) / 2); y: Math.round(parent.height * 0.14)
     width: Math.min(660, parent.width - 40); padding: 10
     modal: true; focus: true
-    Overlay.modal: Rectangle { color: Qt.alpha(Theme.scrim, 0.35) }
+    transformOrigin: Popup.Top
+    Overlay.modal: Rectangle { color: Qt.alpha(Theme.scrim, 0.35); Behavior on opacity { NumberAnimation { duration: Theme.normal } } }
 
     property bool onlyTabs: false
     function show(text, tabsOnly) { onlyTabs = tabsOnly ?? false; field.text = text ?? ""; look(); open(); field.forceActiveFocus(); }
@@ -65,12 +66,17 @@ APopup {
             model: palette.hits
             currentIndex: palette.at
             highlightMoveDuration: 0
+            Rectangle { // the chosen one; it glides along
+                parent: list.contentItem; z: -1; visible: palette.hits.length > 0
+                y: palette.at * 42; width: list.width; height: 42; radius: Theme.radius; color: Theme.accentSoft
+                Behavior on y { NumberAnimation { duration: Theme.fast; easing.type: Easing.OutCubic } }
+            }
             delegate: Rectangle {
                 id: hit
                 required property var modelData
                 required property int index
                 width: list.width; height: 42; radius: Theme.radius
-                color: palette.at === index ? Theme.accentSoft : "transparent"
+                color: "transparent"
                 AIcon { x: 11; anchors.verticalCenter: parent.verticalCenter; size: 15; name: hit.modelData.icon; color: palette.at === hit.index ? Theme.accentText : Theme.textMuted }
                 AText { x: 38; width: parent.width - x - note.width - 24; height: parent.height; text: hit.modelData.title }
                 AText { id: note; anchors { right: parent.right; rightMargin: 12 } width: Math.min(implicitWidth, 200); height: parent.height; text: hit.modelData.note; font.pixelSize: Theme.small; color: Theme.textFaint }

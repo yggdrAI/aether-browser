@@ -22,14 +22,14 @@ Column {
         property var item
         property bool inUse
         signal toggled
-        width: name.implicitWidth + 64; height: 32; radius: Theme.radius
+        width: Math.min(name.implicitWidth + 64, picker.width); height: 32; radius: Theme.radius
         color: inUse ? Theme.accentSoft : Theme.field
         border.color: activeFocus ? Theme.accent : inUse ? Theme.accentLine : Theme.line
         activeFocusOnTab: true
         Accessible.role: Accessible.Button
         Accessible.name: (inUse ? qsTr("Remove %1") : qsTr("Add %1")).arg(item?.label ?? "")
         AIcon { x: 10; anchors.verticalCenter: parent.verticalCenter; name: chip.item?.icon ?? ""; size: 14 }
-        AText { id: name; x: 32; height: parent.height; text: chip.item?.label ?? ""; font.pixelSize: Theme.small }
+        AText { id: name; x: 32; width: parent.width - 62; height: parent.height; text: chip.item?.label ?? ""; font.pixelSize: Theme.small }
         IconButton { anchors { right: parent.right; rightMargin: 3; verticalCenter: parent.verticalCenter } width: 24; height: 24; iconSize: 13; focusPolicy: Qt.NoFocus; iconName: chip.inUse ? "x" : "plus"; tip: chip.Accessible.name; onClicked: chip.toggled() }
         Keys.onSpacePressed: toggled()
         Keys.onReturnPressed: toggled()

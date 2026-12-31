@@ -39,6 +39,7 @@ public:
     void end(const QString &name);
 
     Q_INVOKABLE void clearCookies();
+    int addCookies(const QString &profile, const QList<QNetworkCookie> &cookies); // those still valid
     Q_INVOKABLE void clearCache();
     Q_INVOKABLE void clearSiteCookies(const QString &profile, const QString &site);
     Q_INVOKABLE int siteCookieCount(const QString &profile, const QString &site) const;

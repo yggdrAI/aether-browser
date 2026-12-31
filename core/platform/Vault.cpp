@@ -164,6 +164,48 @@ void Vault::save(const QString &origin, const QString &user, const QString &pass
     });
 }
 
+void Vault::addMissing(const QList<Importer::Login> &logins, std::function<void(int, int)> done)
+{
+    run([this, logins, memory = m_memoryOnly] {
+        std::pair<int, int> count{0, 0};
+        for (const auto &l : logins) {
+            const bool there = !(memory ? m_memory.value({l.origin, l.user}) : readSecret(l.origin, l.user)).isEmpty();
+            if (there)
+                ++count.second;
+            else if (memory)
+                m_memory[{l.origin, l.user}] = l.password, ++count.first;
+            else if (writeSecret(l.origin, l.user, l.password).isEmpty())
+                ++count.first;
+        }
+        return count;
+    }, [this, done = std::move(done)](std::pair<int, int> count) {
+        touch();
+        done(count.first, count.second);
+    });
+}
+
+QByteArray Vault::secretOfBrowser(const QString &application)
+{
+    QByteArray out;
+#ifdef AETHER_HAS_LIBSECRET
+    static const SecretSchema any = {"chrome_libsecret_os_crypt_password_v2", SECRET_SCHEMA_DONT_MATCH_NAME,
+                                     {{"application", SECRET_SCHEMA_ATTRIBUTE_STRING}},
+                                     0, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+    for (const QByteArray &name : {application.toUtf8(), QByteArray("chrome"), QByteArray("chromium")}) {
+        GError *error = nullptr;
+        gchar *text = secret_password_lookup_sync(&any, nullptr, &error, "application", name.constData(), nullptr);
+        g_clear_error(&error);
+        out = QByteArray(text);
+        secret_password_free(text);
+        if (!out.isEmpty())
+            break;
+    }
+#else
+    Q_UNUSED(application)
+#endif
+    return out;
+}
+
 void Vault::remove(const QString &origin, const QString &user)
 {
     run([this, origin, user, memory = m_memoryOnly] {

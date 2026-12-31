@@ -22,9 +22,16 @@ SettingsSection {
         ASettingRow { label: qsTr("Encrypted DNS"); note: Prefs.dnsMode === "strict" ? qsTr("Sites do not open if the provider cannot be reached.") : Prefs.dnsMode === "system" ? qsTr("AETHER uses the server your network or system names.") : qsTr("Uses your network's server if the provider cannot be reached.")
             ASegments { value: Prefs.dnsMode; options: [{ value: "secure", label: qsTr("On") }, { value: "strict", label: qsTr("Always") }, { value: "system", label: qsTr("Off") }]; onPicked: v => Prefs.set("dnsMode", v) } }
         ASettingRow { visible: Prefs.dnsMode !== "system"; label: qsTr("Provider"); note: dns.providers.find(p => p.value === Prefs.dnsProvider)?.note ?? ""
-            ASelect { width: 230; value: Prefs.dnsProvider; options: dns.providers.concat([{ value: "custom", label: qsTr("Own address") }]); onPicked: v => Prefs.set("dnsProvider", v) } }
+            ASelect { implicitWidth: 230; value: Prefs.dnsProvider; options: dns.providers.concat([{ value: "custom", label: qsTr("Own address") }]); onPicked: v => Prefs.set("dnsProvider", v) } }
         ASettingRow { visible: Prefs.dnsMode !== "system" && Prefs.dnsProvider === "custom"; label: qsTr("Address")
-            AField { width: 320; placeholderText: "https://example.com/dns-query"; text: Prefs.dnsCustom; failed: text !== "" && !/^https:\/\/[^\s\/]+\//.test(text); onEditingFinished: if (!failed) Prefs.set("dnsCustom", text.trim()) } }
+            AField { implicitWidth: 320; placeholderText: "https://example.com/dns-query"; text: Prefs.dnsCustom; failed: text !== "" && !/^https:\/\/[^\s\/]+\//.test(text); onEditingFinished: if (!failed) Prefs.set("dnsCustom", text.trim()) } }
+    }
+    ACard {
+        width: parent.width; title: qsTr("Private windows"); note: qsTr("Every private window has cookies and data of its own, kept in memory only and gone when it closes. Your network and the sites still see your address.")
+        SwitchRow { label: qsTr("Strict Shield"); note: qsTr("Blocks scripts of other sites. More private, but some pages will not work without an exception."); pref: "privateStrict" }
+        SwitchRow { label: qsTr("Hide pages while I use another program"); pref: "privateVeil" }
+        ASettingRow { label: qsTr("Close when unused"); note: qsTr("Counts while the window is not in front."); ASelect { implicitWidth: 190; value: Prefs.privateMinutes; options: [0, 5, 15, 30, 60].map(m => ({ value: m, label: m ? qsTr("After %1 minutes").arg(m) : qsTr("Never") })); onPicked: v => Prefs.set("privateMinutes", v) } }
+        ASettingRow { label: qsTr("Search with"); ASelect { implicitWidth: 190; value: Prefs.privateEngine; options: [{ value: "", label: qsTr("As in other windows") }].concat(Array.from(Address.engines).map(e => ({ value: e.id, label: e.name }))); onPicked: v => Prefs.set("privateEngine", v) } }
     }
     ACard {
         width: parent.width; title: qsTr("Tracking")
@@ -92,8 +99,8 @@ SettingsSection {
                 id: row
                 required property var modelData
                 width: parent.width; height: 34
-                AText { width: 300; height: parent.height; text: row.modelData.origin }
-                AText { x: 310; height: parent.height; color: Theme.textMuted; text: (row.modelData.state === "allow" ? qsTr("May %1") : qsTr("May not %1")).arg(Permissions.label(row.modelData.kind)) }
+                AText { width: Math.min(300, parent.width * 0.48); height: parent.height; text: row.modelData.origin }
+                AText { x: Math.min(310, parent.width * 0.5); width: parent.width - x - 40; height: parent.height; color: Theme.textMuted; text: (row.modelData.state === "allow" ? qsTr("May %1") : qsTr("May not %1")).arg(Permissions.label(row.modelData.kind)) }
                 IconButton { anchors { right: parent.right; verticalCenter: parent.verticalCenter } iconName: "x"; tip: qsTr("Forget"); onClicked: Permissions.forget(row.modelData.profile, row.modelData.origin, row.modelData.kind) }
             }
         }

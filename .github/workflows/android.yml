@@ -1,0 +1,53 @@
+# SPDX-FileCopyrightText: 2026 AETHER contributors
+# SPDX-License-Identifier: Apache-2.0
+name: Android
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: android-current
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y librsvg2-bin
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
+          echo "VERSION_CODE=$((GITHUB_RUN_NUMBER + 1))" >> "$GITHUB_ENV"
+      - name: Test and sign
+        env:
+          SIGNING_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+        run: |
+          set -eu
+          umask 077
+          export KEYSTORE="$RUNNER_TEMP/aether.p12"
+          trap 'rm -f "$KEYSTORE"' EXIT
+          printf '%s' "${SIGNING_KEY:?Configure Android signing secrets}" | base64 -d > "$KEYSTORE"
+          android/build.sh
+      - name: Publish Android channel
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          tag=android-current
+          apk="dist/AETHER-$VERSION_CODE.apk"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "$apk" --clobber
+          else
+            gh release create "$tag" "$apk" --target "$GITHUB_SHA" --prerelease --latest=false --title "AETHER for Android" --notes "Install the highest numbered APK. Android builds track main."
+          fi
+          # Retain two builds and never remove a newer asset on a rerun.
+          gh release view "$tag" --json assets --jq '.assets[].name' |
+            grep -E '^AETHER-[0-9]+\.apk$' | sort -Vr | tail -n +3 |
+            while read -r old; do gh release delete-asset "$tag" "$old" -y; done

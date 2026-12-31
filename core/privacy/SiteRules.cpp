@@ -17,7 +17,7 @@ SiteRules::SiteRules(Database *db, QObject *parent) : QObject(parent), m_db(db)
 bool SiteRules::isValid(const QString &category, const QString &action)
 {
     if (category == u"shield")
-        return action == u"off" || action == u"standard" || action == u"strict";
+        return action == u"off" || action == u"gentle" || action == u"standard" || action == u"strict";
     static const QStringList known = {u"*"_s, u"script"_s, u"image"_s, u"style"_s, u"font"_s, u"media"_s, u"frame"_s,
                                       u"xhr"_s, u"other"_s, u"javascript"_s, u"cookies"_s, u"popup"_s};
     return known.contains(category) && (action == u"allow" || action == u"block");

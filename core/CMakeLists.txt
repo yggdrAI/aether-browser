@@ -15,6 +15,7 @@ qt_add_library(aether_core STATIC
     browser/Workspaces.cpp browser/Workspaces.h
     downloads/Downloads.cpp downloads/Downloads.h
     platform/Updates.cpp platform/Updates.h
+    platform/Desktop.cpp platform/Desktop.h
     platform/Vault.cpp platform/Vault.h
     platform/Graphics.cpp platform/Graphics.h
     platform/Network.cpp platform/Network.h

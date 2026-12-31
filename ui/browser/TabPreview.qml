@@ -28,7 +28,11 @@ Item {
     }
     Timer { id: wait; interval: 520; onTriggered: { peek.place(); peek.open = !!peek.row; } }
     onHeightChanged: if (open) place()
-    visible: opacity > 0; opacity: open ? 1 : 0; scale: open ? 1 : 0.97; z: 50
+    visible: opacity > 0; opacity: open ? 1 : 0; scale: open ? 1 : Theme.shrunk(0.95); z: 50
+    transformOrigin: above ? Item.Top : Item.Left
+    // From tab to tab it glides; at first it is simply there.
+    Behavior on x { enabled: peek.open; NumberAnimation { duration: Theme.normal; easing.type: Theme.ease } }
+    Behavior on y { enabled: peek.open; NumberAnimation { duration: Theme.normal; easing.type: Theme.ease } }
     Behavior on opacity { NumberAnimation { duration: Theme.fast } }
     Behavior on scale { NumberAnimation { duration: Theme.normal; easing.type: Theme.ease } }
     RectangularShadow { anchors.fill: card; radius: card.radius; blur: 40; offset.y: 14; color: Theme.shadow }

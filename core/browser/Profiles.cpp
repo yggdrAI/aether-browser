@@ -10,6 +10,7 @@
 #include "../privacy/Shield.h"
 #include "../storage/Settings.h"
 
+#include <QDateTime>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
@@ -17,8 +18,34 @@
 #include <QRegularExpression>
 #include <QWebEngineCookieStore>
 #include <QWebEngineNotification>
+#include <QWebEngineScript>
 
 using namespace Qt::StringLiterals;
+
+// Chromium gives every page these three; Qt WebEngine leaves them out. Google's
+// sign-in turns browsers without them away as "may not be secure".
+static QWebEngineScript chromeObject()
+{
+    QWebEngineScript s;
+    s.setName(u"aether-chrome"_s);
+    s.setInjectionPoint(QWebEngineScript::DocumentCreation);
+    s.setWorldId(QWebEngineScript::MainWorld);
+    s.setRunsOnSubFrames(true);
+    s.setSourceCode(uR"JS((()=>{
+if(!/^https?:$/.test(location.protocol))return;
+const c=window.chrome||(window.chrome={});
+c.app??={isInstalled:false,InstallState:{DISABLED:'disabled',INSTALLED:'installed',NOT_INSTALLED:'not_installed'},
+RunningState:{CANNOT_RUN:'cannot_run',READY_TO_RUN:'ready_to_run',RUNNING:'running'},
+getDetails(){return null},getIsInstalled(){return false},installState(f){f?.('not_installed')},runningState(){return'cannot_run'}};
+const nav=()=>performance.getEntriesByType('navigation')[0],at=t=>t?(performance.timeOrigin+t)/1000:0;
+c.loadTimes??=function(){const n=nav(),p=n?.nextHopProtocol||'',m=p==='h2'||p==='h3',paint=performance.getEntriesByName('first-paint')[0];
+return{requestTime:at(n?.requestStart||.001),startLoadTime:at(.001),commitLoadTime:at(n?.responseStart||.001),finishDocumentLoadTime:at(n?.domContentLoadedEventEnd),
+finishLoadTime:at(n?.loadEventEnd),firstPaintTime:at(paint?.startTime),firstPaintAfterLoadTime:0,navigationType:n?.type==='reload'?'Reload':n?.type==='back_forward'?'BackForward':'Other',
+wasFetchedViaSpdy:m,wasNpnNegotiated:m,npnNegotiatedProtocol:m?p:'unknown',wasAlternateProtocolAvailable:false,connectionInfo:p||'unknown'}};
+c.csi??=function(){const n=nav();return{onloadT:Math.round(at(n?.domContentLoadedEventEnd)*1000),startE:Math.round(performance.timeOrigin),pageT:performance.now(),tran:n?.type==='reload'?16:n?.type==='back_forward'?6:15}};
+})())JS"_s);
+    return s;
+}
 
 Profiles::Profiles(Settings *settings, Shield *shield, Downloads *downloads, Permissions *permissions,
                    const QString &dataDir, const QString &cacheDir, QObject *parent)
@@ -107,7 +134,15 @@ void Profiles::configure(QQuickWebEngineProfile *p)
     // Looking like plain Chromium avoids "unsupported browser" pages and makes
     // this browser less distinctive.
     static const QRegularExpression token(u" ?QtWebEngine/[^ ]+"_s);
-    p->setHttpUserAgent(m_settings->flag(u"compatUserAgent"_s) ? QString(m_userAgent).remove(token) : m_userAgent);
+    const bool plain = m_settings->flag(u"compatUserAgent"_s);
+    p->setHttpUserAgent(plain ? QString(m_userAgent).remove(token) : m_userAgent);
+    // The list of scripts is a class Qt keeps private; QML reaches it the same way.
+    static const QWebEngineScript chrome = chromeObject();
+    auto *scripts = p->property("userScripts").value<QObject *>();
+    bool there = false;
+    if (!scripts || !QMetaObject::invokeMethod(scripts, "contains", qReturnArg(there), chrome)
+        || (there != plain && !QMetaObject::invokeMethod(scripts, plain ? "insert" : "remove", chrome)))
+        qWarning("could not reach the scripts of the profile");
     p->setHttpCacheMaximumSize(qBound(0, m_settings->get<int>(u"cacheMb"_s), 2000) * 1024 * 1024);
 }
 
@@ -160,6 +195,27 @@ void Profiles::clearCache()
         get(n);
     for (QQuickWebEngineProfile *p : std::as_const(m_profiles))
         p->clearHttpCache();
+}
+
+int Profiles::addCookies(const QString &profile, const QList<QNetworkCookie> &cookies)
+{
+    QWebEngineCookieStore *store = get(profile)->cookieStore();
+    const QDateTime now = QDateTime::currentDateTime();
+    int n = 0;
+    for (QNetworkCookie c : cookies) {
+        if (c.name().isEmpty() || c.isSessionCookie() || c.expirationDate() < now)
+            continue;
+        const QString host = c.domain().startsWith(u'.') ? c.domain().sliced(1) : c.domain();
+        QUrl origin;
+        origin.setScheme(c.isSecure() ? u"https"_s : u"http"_s);
+        origin.setHost(host);
+        origin.setPath(c.path().isEmpty() ? u"/"_s : c.path());
+        if (!c.domain().startsWith(u'.')) // for this host only
+            c.setDomain({});
+        store->setCookie(c, origin);
+        ++n;
+    }
+    return n;
 }
 
 static bool belongsTo(const QNetworkCookie &c, const QString &site)

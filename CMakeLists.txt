@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 AETHER contributors
 # SPDX-License-Identifier: Apache-2.0
 cmake_minimum_required(VERSION 3.25)
-project(aether-browser VERSION 0.4.0 LANGUAGES C CXX
+project(aether-browser VERSION 0.5.1 LANGUAGES C CXX
         DESCRIPTION "Privacy-first web browser for Linux")
 
 if(NOT CMAKE_BUILD_TYPE)

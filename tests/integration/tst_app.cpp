@@ -6,6 +6,7 @@
 #include "App.h"
 #include "TestPages.h"
 #include "WebServer.h"
+#include "browser/Profiles.h"
 #include "browser/TabModel.h"
 #include "browser/BrowserWindow.h"
 #include "browser/Library.h"
@@ -20,6 +21,7 @@
 #include "privacy/SiteRules.h"
 #include "storage/Settings.h"
 
+#include <QElapsedTimer>
 #include <QGuiApplication>
 #include <QJsonArray>
 #include <QImage>
@@ -29,9 +31,12 @@
 #include <QQmlPropertyMap>
 #include <QQuickItem>
 #include <QQuickStyle>
+#include <QSGRendererInterface>
 #include <QQuickWindow>
 #include <QStandardPaths>
+#include <QNetworkCookie>
 #include <QTemporaryDir>
+#include <QSignalSpy>
 #include <QTest>
 #include <QtWebEngineQuick/qtwebenginequickglobal.h>
 
@@ -101,6 +106,25 @@ class TestApp : public QObject
         QTest::qWait(450);
         win->grabWindow().save(dir + u'/' + QString::fromLatin1(name) + u".png");
     }
+    // Text that sticks out of the page, or has no room left to be read.
+    QStringList misfits(QQuickItem *in, QQuickItem *frame)
+    {
+        QStringList out;
+        for (QQuickItem *c : in->childItems()) {
+            if (!c->isVisible() || c->opacity() == 0)
+                continue;
+            const QString text = c->property("text").toString();
+            if (c->inherits("QQuickText") && !text.isEmpty()) {
+                const QRectF r = c->mapRectToItem(frame, QRectF(0, 0, qMin(c->width(), c->implicitWidth()), 1));
+                if (r.right() > frame->width() + 1 || r.left() < -1)
+                    out.append(u"outside: "_s + text.left(40));
+                else if (r.width() < qMin(24.0, c->implicitWidth() - 1))
+                    out.append(u"squeezed: "_s + text.left(40));
+            }
+            out += misfits(c, frame);
+        }
+        return out;
+    }
     void type(const QString &text)
     {
         for (const QChar c : text)
@@ -137,6 +161,30 @@ class TestApp : public QObject
         QTest::mouseClick(win, Qt::LeftButton, {}, i->mapToScene({i->width() / 2, i->height() / 2}).toPoint());
         QTest::qWait(60);
         return true;
+    }
+
+    // Something on every page: blocked requests, rules, history, bookmarks, a reading list.
+    void fillPages()
+    {
+        auto *shield = app->part<Shield>();
+        for (int i = 0; i < 90; ++i) {
+            const QUrl from(u"https://site-%1.test/"_s.arg(i % 7));
+            shield->shouldBlock({.url = QUrl((i % 3 ? u"https://ads.test/banner-%1.js"_s : u"https://tracker.test/pixel-%1.gif"_s).arg(i)), .page = from, .category = i % 3 ? u"script"_s : u"image"_s, .type = i % 3 ? "script" : "image"});
+            shield->countNavigation(QUrl(u"https://a-rather-long-host-name-%1.popads.test/"_s.arg(i % 11)), from, i % 3, false);
+        }
+        auto *rules = app->part<SiteRules>();
+        rules->set(u"news.test"_s, u"a-rather-long-host-name.cdn.test"_s, u"script"_s, u"allow"_s, true);
+        rules->set(u"*"_s, u"@3p"_s, u"*"_s, u"block"_s, false);
+        rules->set(u"shop.test"_s, u"*"_s, u"javascript"_s, u"block"_s, false);
+        auto *library = app->part<Library>();
+        for (int i = 0; i < 60; ++i) {
+            const QUrl u(u"https://site-%1.test/a/%2"_s.arg(i % 9).arg(i));
+            library->visit(u, u"Article number %1 with a title of quite some length to be cut"_s.arg(i));
+            if (i < 12) {
+                library->addBookmark(u, u"Bookmark %1"_s.arg(i), tabs()->workspace());
+                library->addReading(u, u"To read %1"_s.arg(i));
+            }
+        }
     }
 
 private Q_SLOTS:
@@ -178,6 +226,8 @@ private Q_SLOTS:
     void init()
     {
         // Offscreen there is no window manager to hand the focus back.
+        if (qEnvironmentVariableIsSet("AETHER_TEST_ON_SCREEN"))
+            return; // a desktop decides that itself
         win->requestActivate();
         QVERIFY(QTest::qWaitForWindowActive(win));
     }
@@ -208,6 +258,8 @@ private Q_SLOTS:
         QCOMPARE(page(u"[window.inline,window.own,window.lib,window.ad]"_s).toList(), (QVariantList{1, 1, 1, QVariant::fromValue(nullptr)}));
         QVERIFY(server.requests[u"news.test/"_s].toLower().contains("sec-gpc: 1"));
         QVERIFY(!server.requests[u"news.test/"_s].contains("QtWebEngine"));
+        // Google's sign-in refuses browsers without these.
+        QCOMPARE(page(u"[typeof chrome.app,typeof chrome.loadTimes().requestTime,typeof chrome.csi().pageT].join()"_s).toString(), u"object,number,number"_s);
         auto *shield = app->part<Shield>();
         const QUrl url = js(u"currentTab.url"_s).toUrl();
         QCOMPARE(shield->report(url, false)[u"ads"_s].toInt(), 1);
@@ -319,6 +371,7 @@ private Q_SLOTS:
 
     void pinnedTilesAndPanels()
     {
+        app->part<Settings>()->set(u"tabLayout"_s, u"side"_s);
         const int id = js(u"openTab('%1')"_s.arg(server.url(u"cdn.test/two"_s))).toInt();
         QVERIFY(loaded(u"Two"_s));
         QTRY_VERIFY(js(u"!!thumbs[%1]"_s.arg(id)).toBool()); // the picture for its preview
@@ -337,6 +390,7 @@ private Q_SLOTS:
         app->part<Library>()->removeReading(app->part<Library>()->reading().first().toMap().value(u"url"_s).toString());
         js(u"closeTab(%1)"_s.arg(id));
         QTRY_VERIFY(js(u"!thumbs[%1]"_s.arg(id)).toBool()); // and goes with the tab
+        app->part<Settings>()->reset(u"tabLayout"_s);
     }
 
     void omnibox()
@@ -391,8 +445,8 @@ private Q_SLOTS:
         QTRY_VERIFY(js(u"ownFrame"_s).toBool());
         QTRY_VERIFY(win->isExposed());
         shot("frame");
-        app->part<Settings>()->set(u"tabLayout"_s, u"top"_s);
-        shot("frame-top");
+        app->part<Settings>()->set(u"tabLayout"_s, u"side"_s);
+        shot("frame-side");
         app->part<Settings>()->reset(u"tabLayout"_s);
         app->part<Settings>()->set(u"windowControls"_s, u"hide"_s);
         QTRY_VERIFY(!js(u"ownFrame"_s).toBool());
@@ -620,7 +674,12 @@ private Q_SLOTS:
         js(u"sitePanel.open()"_s);
         QVERIFY(click(u"Fix site"_s));
         QTRY_VERIFY(server.seen.contains(u"ads.test/ad.js"_s));
-        QCOMPARE(app->part<Shield>()->levelFor(js(u"currentTab.url"_s).toUrl()), u"off"_s);
+        // The first step lets go of what breaks pages, the second of everything.
+        QCOMPARE(app->part<Shield>()->levelFor(js(u"currentTab.url"_s).toUrl()), u"gentle"_s);
+        QVERIFY(loaded(u"News"_s));
+        js(u"sitePanel.open()"_s);
+        QVERIFY(click(u"Fix site"_s));
+        QTRY_COMPARE(app->part<Shield>()->levelFor(js(u"currentTab.url"_s).toUrl()), u"off"_s);
         rules->resetSite(u"news.test"_s);
     }
 
@@ -864,7 +923,7 @@ private Q_SLOTS:
     {
         app->part<Vault>()->keepInMemory();
         for (const char *p : {"history", "bookmarks", "reading", "downloads", "shield", "shield/sites", "shield/lists", "shield/rules", "shield/log",
-                              "performance", "settings/appearance", "settings/general", "settings/search", "settings/privacy",
+                              "performance", "settings/appearance", "settings/layout", "settings/newtab", "settings/general", "settings/search", "settings/privacy",
                               "settings/shield", "settings/scripts", "settings/performance", "settings/downloads",
                               "settings/workspaces", "settings/passwords", "settings/sessions", "settings/assistant", "settings/extensions", "settings/shortcuts", "settings/advanced", "settings/about"}) {
             js(u"openPage('%1')"_s.arg(QString::fromLatin1(p)));
@@ -875,6 +934,10 @@ private Q_SLOTS:
         app->part<Settings>()->set(u"assistantProvider"_s, u"anthropic"_s);
         shot("settings-assistant-on");
         app->part<Settings>()->reset(u"assistantProvider"_s);
+    }
+
+    void everyLook()
+    {
         // Light theme and icon-only sidebar
         app->part<Settings>()->set(u"theme"_s, u"light"_s);
         app->part<Settings>()->set(u"sidebarCollapsed"_s, true);
@@ -889,6 +952,602 @@ private Q_SLOTS:
         shot("dark-contrast-large");
         app->part<Settings>()->reset(u"highContrast"_s);
         app->part<Settings>()->reset(u"textScale"_s);
+    }
+
+    // Tabs on top, bookmarks bar and the bar of icons with its panels.
+    void frontLayout()
+    {
+        auto *s = app->part<Settings>();
+        fillPages();
+        QVERIFY(js(u"onTop && side.width === side.slim"_s).toBool());
+        js(u"openPage('newtab')"_s);
+        QTRY_VERIFY(find(u"Bookmark 11"_s));
+        go(u"cdn.test/two"_s);
+        QVERIFY(loaded(u"Two"_s));
+        QVERIFY(!js(u"marks.visible"_s).toBool()); // only on new tabs
+        s->set(u"bookmarksBar"_s, u"always"_s);
+        QTRY_VERIFY(js(u"marks.visible"_s).toBool());
+        const int before = app->part<Library>()->bookmarks(tabs()->workspace(), {}).size();
+        QVERIFY(js(u"star.visible && !star.saved"_s).toBool());
+        js(u"star.clicked()"_s);
+        QTRY_VERIFY(js(u"star.saved"_s).toBool());
+        QTRY_COMPARE(app->part<Library>()->bookmarks(tabs()->workspace(), {}).size(), before + 1);
+        const double narrow = js(u"pageArea.width"_s).toDouble();
+        QVERIFY(click(u"History"_s));
+        QTRY_VERIFY(js(u"side.open && pageArea.width < %1 - 200"_s.arg(narrow)).toBool());
+        shot("front-panel");
+        s->set(u"sidebarSide"_s, u"right"_s);
+        QTRY_VERIFY(js(u"sideBox.x > pageArea.x + pageArea.width - 1 && pageArea.x === 8"_s).toBool());
+        shot("front-right");
+        QVERIFY(click(u"Close the panel"_s));
+        QTRY_COMPARE(js(u"pageArea.width"_s).toDouble(), narrow);
+        js(u"commands.toggleSidebar()"_s);
+        QTRY_VERIFY(js(u"pageArea.width"_s).toDouble() > narrow);
+        for (const char *k : {"bookmarksBar", "sidebarSide", "sidebarCollapsed"})
+            s->reset(QString::fromLatin1(k));
+    }
+
+    // With a graphics card this shows the real glass, without one its solid stand-in.
+    void glass()
+    {
+        auto *s = app->part<Settings>();
+        fillPages();
+        const bool card = win->rendererInterface()->graphicsApi() != QSGRendererInterface::Software;
+        qInfo() << "drawn by a graphics card:" << card;
+        go(u"cdn.test/tall"_s);
+        QVERIFY(loaded(u"Tall"_s));
+        QTRY_COMPARE(win->grabWindow().pixelColor(600, 500), QColor(255, 0, 0));
+        js(u"showMainMenu(menuButton)"_s);
+        QTRY_COMPARE(js(u"glassOpen"_s).toInt(), card ? 1 : 0);
+        shot("glass-menu");
+        QTest::keyClick(win, Qt::Key_Escape);
+        QTRY_COMPARE(js(u"glassOpen"_s).toInt(), 0); // and the picture is let go
+        QVERIFY(js(u"frosting.sourceItem === null"_s).toBool());
+        for (const char *scene : {"aurora", "peaks", "dawn", "horizon"}) {
+            s->set(u"scene"_s, QString::fromLatin1(scene));
+            js(u"openPage('newtab')"_s);
+            shot(QByteArray("glass-").append(scene).constData());
+        }
+        s->set(u"theme"_s, u"light"_s);
+        s->set(u"scene"_s, u"aurora"_s);
+        shot("glass-light");
+        QTest::mouseClick(win, Qt::LeftButton, {}, js(u"(p => Qt.point(p.x, p.y))(currentTab.mapToItem(null, currentTab.width - 40, currentTab.height - 40))"_s).toPoint());
+        QTRY_VERIFY(find(u"More about looks"_s));
+        shot("glass-options");
+        QTest::keyClick(win, Qt::Key_Escape);
+        s->reset(u"theme"_s);
+        s->reset(u"scene"_s);
+    }
+
+    void mediaIsUnderControl()
+    {
+        go(u"cdn.test/sound"_s);
+        QVERIFY(loaded(u"Sound"_s));
+        QTRY_VERIFY(page(u"a.readyState"_s).toInt() > 0);
+        js(u"commands.media()"_s);
+        QCOMPARE(js(u"dock"_s).toString(), u"media"_s);
+        const auto act = [&](const QString &call) { js(u"currentTab.media(%1, () => {})"_s.arg(call)); QTest::qWait(120); };
+        act(u"'rate', 1.5"_s);
+        QCOMPARE(page(u"a.playbackRate"_s).toDouble(), 1.5);
+        act(u"'seek', 3"_s);
+        QCOMPARE(page(u"Math.round(a.currentTime)"_s).toInt(), 3);
+        act(u"'boost', 2"_s);
+        act(u"'night', true"_s);
+        probe->insert(u"s"_s, {});
+        js(u"currentTab.media('', null, s => probe.s = s)"_s);
+        QTRY_COMPARE(probe->value(u"s"_s).toMap()[u"boost"_s].toDouble(), 2.0);
+        QVERIFY(probe->value(u"s"_s).toMap()[u"night"_s].toBool());
+        shot("media-sound");
+        go(u"cdn.test/video"_s);
+        QVERIFY(loaded(u"Video"_s));
+        QTRY_VERIFY(page(u"v.videoWidth"_s).toInt() > 0);
+        act(u"'look', { brightness: 1.2 }"_s);
+        QCOMPARE(page(u"v.style.filter"_s).toString(), u"brightness(1.2)"_s);
+        act(u"'plain'"_s);
+        act(u"'fill', true"_s);
+        // It covers the tab although its parents clip and move it.
+        QCOMPARE(page(u"(r=>[r.left,r.top,r.width===innerWidth,r.height===innerHeight])(v.getBoundingClientRect())"_s).toList(), (QVariantList{0, 0, true, true}));
+        shot("media-fill");
+        act(u"'fill', false"_s);
+        QCOMPARE(page(u"v.getBoundingClientRect().width"_s).toInt(), 320);
+        js(u"dock = ''"_s);
+    }
+
+    void removesPartsOfPages()
+    {
+        go(u"news.test/"_s);
+        QVERIFY(loaded(u"News"_s));
+        js(u"currentTab.pick()"_s);
+        QTest::qWait(300);
+        const QVariantList at = page(u"(r=>[r.left+30,r.top+r.height/2])(document.querySelector('.keep').getBoundingClientRect())"_s).toList();
+        const QPoint point = js(u"(p => Qt.point(p.x, p.y))(currentTab.mapToItem(null, %1, %2))"_s.arg(at[0].toDouble()).arg(at[1].toDouble())).toPoint();
+        QTest::mouseMove(win, point);
+        QTest::qWait(150);
+        QTest::mouseClick(win, Qt::LeftButton, {}, point);
+        QTRY_COMPARE(js(u"currentTab.picked?.selector"_s).toString(), u"div.keep"_s);
+        shot("picker");
+        QVERIFY(click(u"Remove"_s));
+        QTRY_COMPARE(page(u"getComputedStyle(document.querySelector('.keep')).display"_s).toString(), u"none"_s);
+        QVERIFY(app->part<FilterLists>()->customRules().contains(u"news.test##div.keep"));
+        QTest::qWait(1500); // rules are compiled
+        js(u"reload(false)"_s);
+        QTest::qWait(500);
+        QVERIFY(loaded(u"News"_s));
+        QTRY_COMPARE(page(u"getComputedStyle(document.querySelector('.keep')).display"_s).toString(), u"none"_s);
+        app->part<FilterLists>()->removeCustomRule(u"news.test##div.keep"_s);
+    }
+
+    void sitesAsTheUserWants()
+    {
+        auto *s = app->part<Settings>();
+        for (const char *there : {"https://www.youtube.com/watch?v=1", "https://x.com/home", "https://chatgpt.com/c/1", "https://claude.ai/chat/1", "https://gemini.google.com/app"})
+            QVERIFY2(!js(u"currentTab.siteTool('%1')"_s.arg(QLatin1StringView(there))).toString().isEmpty(), there);
+        for (const char *other : {"https://notyoutube.com/", "https://max.com/", "https://youtube.com.evil.test/", "https://evil.test/x.com"})
+            QVERIFY2(js(u"currentTab.siteTool('%1')"_s.arg(QLatin1StringView(other))).toString().isEmpty(), other);
+        go(u"cdn.test/tube"_s);
+        QVERIFY(loaded(u"Tube"_s));
+        s->set(u"ytShorts"_s, false);
+        s->set(u"ytRelated"_s, false);
+        js(u"currentTab.view.runJavaScript(currentTab.siteTool('https://www.youtube.com/'))"_s);
+        const QString shows = u"['ytd-reel-shelf-renderer','#comments','#related','#keep'].map(q=>getComputedStyle(document.querySelector(q)).display!=='none')"_s;
+        QTRY_COMPARE(page(shows).toList(), (QVariantList{false, true, false, true}));
+        s->reset(u"ytShorts"_s);
+        s->reset(u"ytRelated"_s);
+    }
+
+    void dockAndLimits()
+    {
+        auto *s = app->part<Settings>();
+        go(u"cdn.test/two"_s);
+        QVERIFY(loaded(u"Two"_s));
+        js(u"openTab('%1')"_s.arg(server.url(u"news.test/three"_s)));
+        QVERIFY(loaded(u"Three"_s));
+        js(u"commands.control()"_s);
+        QTest::qWait(300);
+        shot("dock-control");
+        js(u"dock = 'add'"_s);
+        shot("dock-add");
+        s->set(u"webPanels"_s, QVariantList{QVariantMap{{u"name"_s, u"Article"_s}, {u"url"_s, server.url(u"cdn.test/article"_s)}}});
+        js(u"dock = 'web:%1'"_s.arg(server.url(u"cdn.test/article"_s)));
+        QTRY_VERIFY(server.seen.contains(u"cdn.test/article"_s));
+        const qsizetype times = server.seen.count(u"cdn.test/article"_s);
+        QTRY_COMPARE(win->grabWindow().pixelColor(win->width() - 120, win->height() - 12 - 8), QColor(Qt::white)); // the page has no background of its own
+        shot("dock-web");
+        js(u"dock = ''"_s);
+        js(u"dock = 'web:%1'"_s.arg(server.url(u"cdn.test/article"_s)));
+        QTest::qWait(300);
+        QCOMPARE(server.seen.count(u"cdn.test/article"_s), times); // it stayed open
+        s->reset(u"webPanels"_s);
+        js(u"dock = ''"_s);
+        // A limit far too low: the tab in the background goes to sleep, the one in front stays.
+        const int here = js(u"currentId"_s).toInt();
+        s->set(u"ramLimit"_s, 1);
+        QTRY_VERIFY_WITH_TIMEOUT(js(u"Object.values(views).some(t => t.tabId !== %1 && !t.internal && t.state === 'discarded')"_s.arg(here)).toBool(), 12000);
+        QCOMPARE(js(u"currentTab.state"_s).toString(), u"active"_s);
+        s->reset(u"ramLimit"_s);
+        closeCurrent();
+    }
+
+    // As the import hands them over; one is out of date.
+    void takesOverCookies()
+    {
+        const auto cookie = [](const char *name, const QString &domain, int days) {
+            QNetworkCookie c(name, "yes");
+            c.setDomain(domain);
+            c.setPath(u"/"_s);
+            c.setExpirationDate(QDateTime::currentDateTimeUtc().addDays(days));
+            return c;
+        };
+        QCOMPARE(app->part<Profiles>()->addCookies(u"default"_s, {cookie("wide", u".jar.test"_s, 3), cookie("own", u"jar.test"_s, 3), cookie("old", u"jar.test"_s, -3)}), 2);
+        QTest::qWait(400);
+        go(u"jar.test/two"_s);
+        QTRY_VERIFY(server.seen.contains(u"jar.test/two"_s));
+        QVERIFY(loaded(u"Two"_s));
+        const QByteArray sent = server.requests[u"jar.test/two"_s];
+        QVERIFY2(sent.contains("wide=yes") && sent.contains("own=yes") && !sent.contains("old=yes"), sent.mid(sent.indexOf("Cookie")).simplified().constData());
+        go(u"sub.jar.test/two"_s);
+        QTRY_VERIFY(server.seen.contains(u"sub.jar.test/two"_s));
+        QVERIFY(server.requests[u"sub.jar.test/two"_s].contains("wide=yes") && !server.requests[u"sub.jar.test/two"_s].contains("own=yes"));
+        QVERIFY(loaded(u"Two"_s));
+    }
+
+    void privateIdentities()
+    {
+        auto *s = app->part<Settings>();
+        QQuickWindow *normal = win;
+        app->handle({{server.url(u"frame.test/cookie"_s)}, {}, {}, false, true});
+        win = app->windows().last();
+        QVERIFY(loaded(u"Cookie"_s));
+        const QString first = js(u"profileName"_s).toString();
+        s->set(u"privateEngine"_s, u"startpage"_s);
+        js(u"commands.newTab()"_s);
+        QTest::qWait(300);
+        shot("private-start");
+        s->reset(u"privateEngine"_s);
+        // Another private window, opened beside it, knows nothing of the first.
+        js(u"newIdentity()"_s);
+        QTRY_COMPARE(app->windows().size(), 2);
+        win = app->windows().last();
+        QVERIFY(js(u"isPrivate"_s).toBool());
+        QVERIFY(js(u"profileName"_s).toString() != first);
+        go(u"frame.test/cookie"_s);
+        QVERIFY(loaded(u"Cookie"_s));
+        QVERIFY(!server.requests[u"frame.test/cookie"_s].contains("seen=1"));
+        win->close();
+        win = normal;
+        QTRY_COMPARE(app->windows().size(), 1);
+        QTest::qWait(700);
+    }
+
+    void looksLikeTheDesktop()
+    {
+        auto *s = app->part<Settings>();
+        QTemporaryDir dir;
+        QImage i(640, 400, QImage::Format_RGB32);
+        for (int y = 0; y < 400; ++y)
+            for (int x = 0; x < 640; ++x)
+                i.setPixelColor(x, y, QColor::fromHsv((200 + x / 5) % 360, 190, 90 + y / 3));
+        const QString file = dir.filePath(u"a picture #1?.png"_s);
+        QVERIFY(i.save(file));
+        s->set(u"backdropPicture"_s, file);
+        s->set(u"backdrop"_s, u"picture"_s);
+        s->set(u"scene"_s, u"glass"_s);
+        js(u"openPage('newtab')"_s);
+        shot("desk-newtab");
+        js(u"openPage('settings/appearance')"_s);
+        shot("desk-settings");
+        js(u"openPage('history')"_s);
+        shot("desk-history");
+        s->set(u"theme"_s, u"light"_s);
+        shot("desk-light");
+        for (const char *k : {"theme", "backdrop", "backdropPicture", "scene"})
+            s->reset(QString::fromLatin1(k));
+        js(u"openPage('settings/sites')"_s);
+        shot("set-sites");
+        js(u"openPage('settings/import')"_s);
+        shot("set-import");
+        js(u"openPage('settings/appearance')"_s);
+        shot("set-appearance");
+    }
+
+    // With AETHER_SHOTS: nine pictures of what follows an action, to look at the movement.
+    void film()
+    {
+        const QString dir = qEnvironmentVariable("AETHER_SHOTS");
+        if (dir.isEmpty())
+            QSKIP("only for looking");
+        auto *s = app->part<Settings>();
+        s->reset(u"animations"_s);
+        s->set(u"motion"_s, 1.6);
+        QTRY_VERIFY(js(u"moves"_s).toBool());
+        go(u"cdn.test/article"_s);
+        QVERIFY(loaded(u"Article"_s));
+        const auto take = [&](const char *name, const QString &act) {
+            QTest::qWait(900);
+            QList<QImage> frames;
+            js(act);
+            for (int i = 0; i < 9; ++i) {
+                QTest::qWait(28);
+                frames.append(win->grabWindow());
+            }
+            for (int i = 0; i < 9; ++i)
+                frames[i].save(u"%1/film-%2-%3.png"_s.arg(dir, QLatin1StringView(name)).arg(i));
+        };
+        take("menu", u"showMainMenu(menuButton)"_s);
+        QTest::keyClick(win, Qt::Key_Escape);
+        take("dock", u"commands.control()"_s);
+        take("dockout", u"commands.control()"_s);
+        take("newtab", u"openTab('aether://newtab')"_s);
+        take("closetab", u"closeTab(currentId)"_s);
+        take("toast", u"toast('Bookmarked', 'good', 'Undo', () => {})"_s);
+        s->set(u"tabLayout"_s, u"top"_s);
+        QTest::qWait(500);
+        take("rail", u"side.panel = 'bookmarks'"_s);
+        take("railout", u"side.panel = ''"_s);
+        js(u"openPage('settings/appearance')"_s);
+        take("section", u"openPage('settings/sites')"_s);
+        for (const char *k : {"tabLayout", "motion"})
+            s->reset(QString::fromLatin1(k));
+        s->set(u"animations"_s, false);
+    }
+
+    // Everything else runs without animations. Here they are on, and get interrupted.
+    void motion()
+    {
+        auto *s = app->part<Settings>();
+        s->reset(u"animations"_s);
+        QTRY_VERIFY(js(u"moves"_s).toBool());
+        go(u"cdn.test/two"_s);
+        QVERIFY(loaded(u"Two"_s));
+        // How often the page is laid out anew while something slides beside it.
+        const auto resizes = [&](const std::function<void()> &act, QList<double> *seen = nullptr) {
+            QSignalSpy spy(js(u"currentTab.view"_s).value<QQuickItem *>(), &QQuickItem::widthChanged);
+            act();
+            for (int i = 0; i < 50; ++i) {
+                QTest::qWait(12);
+                if (seen)
+                    seen->append(js(u"side.width"_s).toDouble());
+            }
+            return spy.count();
+        };
+        for (const char *layout : {"side", "top"}) {
+            s->set(u"tabLayout"_s, QString::fromLatin1(layout));
+            QTest::qWait(700);
+            QList<double> widths;
+            const double before = js(u"side.width"_s).toDouble();
+            QCOMPARE(resizes([&] { s->set(u"sidebarCollapsed"_s, true); }, &widths), 1);
+            QVERIFY(widths.last() < before);
+            QVERIFY(std::any_of(widths.begin(), widths.end(), [&](double w) { return w < before - 1 && w > widths.last() + 1; })); // it did slide
+            QCOMPARE(js(u"pageArea.x"_s).toDouble(), js(u"side.width"_s).toDouble());
+            QCOMPARE(resizes([&] { s->set(u"sidebarCollapsed"_s, false); }), 1);
+            QCOMPARE(resizes([&] { js(u"commands.control()"_s); }), 1);
+            QVERIFY(js(u"dockBox.visible && dockBox.opacity === 1"_s).toBool());
+            QVERIFY(js(u"dockBox.x + dockBox.width <= width"_s).toBool());
+            QCOMPARE(resizes([&] { js(u"commands.control()"_s); }), 1);
+            QVERIFY(!js(u"dockBox.visible"_s).toBool());
+        }
+        s->reset(u"tabLayout"_s);
+        // Tabs come, go and move faster than they can be shown.
+        const auto rows = [&] {
+            QList<QQuickItem *> out;
+            const auto walk = [&](auto &self, QQuickItem *in) -> void {
+                for (QQuickItem *c : in->childItems()) {
+                    if (!c->isVisible()) // the other arrangement
+                        continue;
+                    if (c->property("openness").isValid() && c->property("stripWidth").isValid())
+                        out.append(c);
+                    self(self, c);
+                }
+            };
+            walk(walk, win->contentItem());
+            return out;
+        };
+        for (const char *layout : {"side", "top"}) {
+            s->set(u"tabLayout"_s, QString::fromLatin1(layout));
+            QTest::qWait(500);
+            const int first = js(u"currentId"_s).toInt();
+            for (int i = 0; i < 6; ++i) {
+                js(u"openTab('aether://newtab')"_s);
+                QTest::qWait(40);
+                if (i % 2)
+                    js(u"closeTab(currentId)"_s);
+                QTest::qWait(30);
+            }
+            js(u"for (const id of tabs.idsIn(tabs.workspace).slice(0, 3)) tabs.setGroup(id, 'G')"_s);
+            js(u"tabs.foldGroup('G', true)"_s);
+            QTest::qWait(60);
+            js(u"tabs.foldGroup('G', false)"_s);
+            QTest::qWait(900);
+            const QList<QQuickItem *> now = rows();
+            QCOMPARE(now.size(), tabs()->countIn(tabs()->workspace())); // those closed are gone
+            for (QQuickItem *r : now) {
+                QCOMPARE(r->opacity(), 1.0);
+                QCOMPARE(r->scale(), 1.0);
+                QCOMPARE(r->property("openness").toDouble(), 1.0);
+                QVERIFY(r->width() > 40 && r->height() > 30);
+            }
+            // None lies on another.
+            QSignalSpy frames(win, &QQuickWindow::frameSwapped);
+            const auto overlaps = [&] {
+                QString out;
+                win->grabWindow(); // rows are placed when a frame is drawn, and a hidden window gets none
+                const auto drawn = [](QQuickItem *r) { return r->mapRectToScene(r->childItems().first()->mapRectToItem(r, r->childItems().first()->boundingRect())); };
+                for (QQuickItem *a : rows())
+                    for (QQuickItem *b : rows())
+                        if (a < b && drawn(a).adjusted(3, 3, -3, -3).intersects(drawn(b)))
+                            QDebug(&out) << drawn(a) << drawn(b);
+                return out;
+            };
+            js(u"toast('x')"_s); // something to draw
+            QTest::qWait(300);
+            if (frames.isEmpty())
+                qInfo("%s: the window gets no frames", layout);
+            QVERIFY2(overlaps().isEmpty(), qPrintable(overlaps()));
+            // So many that they get narrower, then several go at once.
+            for (int i = 0; i < 12; ++i)
+                js(u"openTab('aether://newtab')"_s);
+            QTest::qWait(100);
+            js(u"for (const id of tabs.idsIn(tabs.workspace).slice(4, 9)) closeTab(id)"_s);
+            QTest::qWait(60);
+            js(u"tabs.move(currentId, 2)"_s);
+            QTest::qWait(900);
+            QVERIFY2(overlaps().isEmpty(), qPrintable(overlaps()));
+            shot(QByteArray("motion-").append(layout).constData());
+            js(u"closeAll(tabs.idsIn(tabs.workspace).filter(id => id !== %1))"_s.arg(first));
+            QTest::qWait(400);
+            js(u"tabs.setGroup(%1, '')"_s.arg(first));
+        }
+        s->reset(u"tabLayout"_s);
+        // Pages and sections arrive whole, also when the next one comes at once.
+        js(u"openPage('settings/appearance')"_s);
+        for (const char *part : {"layout", "sites", "privacy", "appearance"}) {
+            js(u"openPage('settings/%1')"_s.arg(QLatin1StringView(part)));
+            QTest::qWait(50);
+        }
+        QTest::qWait(700);
+        const auto faded = [&] {
+            QStringList out;
+            const auto walk = [&](auto &self, QQuickItem *in) -> void {
+                for (QQuickItem *c : in->childItems())
+                    if (c->isVisible()) {
+                        if (c->inherits("QQuickLoader") && c->opacity() < 1)
+                            out.append(QString::fromLatin1(c->metaObject()->className()) + QString::number(c->opacity()));
+                        self(self, c);
+                    }
+            };
+            walk(walk, win->contentItem());
+            return out;
+        };
+        QVERIFY2(faded().isEmpty(), qPrintable(faded().join(u' ')));
+        shot("motion-settings");
+        // Messages leave by themselves, menus and the find bar come and go.
+        js(u"toast('one'); toast('two', 'good', 'Undo', () => probe.undone = true)"_s);
+        QTest::qWait(600);
+        QVERIFY(click(u"Undo"_s));
+        QCOMPARE(probe->value(u"undone"_s).toBool(), true);
+        QTRY_VERIFY(!find(u"Undo"_s));
+        js(u"showMainMenu(menuButton)"_s);
+        QTest::qWait(500);
+        shot("motion-menu");
+        QTest::keyClick(win, Qt::Key_Escape);
+        go(u"cdn.test/two"_s);
+        QVERIFY(loaded(u"Two"_s));
+        js(u"commands.find()"_s);
+        QTRY_VERIFY(js(u"find.visible && find.opacity === 1"_s).toBool());
+        js(u"find.close()"_s);
+        QTRY_VERIFY(!js(u"find.visible"_s).toBool());
+        for (const char *style : {"lively", "fade"}) {
+            s->set(u"motionStyle"_s, QString::fromLatin1(style));
+            QCOMPARE(resizes([&] { js(u"commands.media()"_s); }), 1);
+            QCOMPARE(resizes([&] { js(u"commands.media()"_s); }), 1);
+        }
+        s->reset(u"motionStyle"_s);
+        s->set(u"animations"_s, false);
+    }
+
+    void linksAreLoadedAhead()
+    {
+        // The engine does this only on secure sites; this computer counts as one.
+        go(u"127.0.0.1/ahead"_s);
+        QVERIFY(loaded(u"Ahead"_s));
+        const auto rest = [&](int y) {
+            QTest::mouseMove(win, js(u"(p => Qt.point(p.x, p.y))(currentTab.mapToItem(null, 60, %1))"_s.arg(y)).toPoint());
+            QTest::qWait(700);
+        };
+        rest(300);
+        rest(100);
+        rest(180);
+        QVERIFY(!server.seen.contains(u"127.0.0.1/query"_s));  // may do something
+        QVERIFY(!server.seen.contains(u"127.0.0.1/logout"_s)); // surely does
+        rest(20);
+        QTRY_VERIFY(server.seen.contains(u"127.0.0.1/plain"_s));
+        QCOMPARE(js(u"currentTab.title"_s).toString(), u"Ahead"_s);
+        server.seen.clear();
+        app->part<Settings>()->set(u"loadAhead"_s, false);
+        go(u"127.0.0.1/two"_s);
+        QVERIFY(loaded(u"Two"_s));
+        go(u"127.0.0.1/ahead"_s);
+        QVERIFY(loaded(u"Ahead"_s));
+        rest(300);
+        rest(20);
+        QVERIFY(!server.seen.contains(u"127.0.0.1/plain"_s));
+        app->part<Settings>()->reset(u"loadAhead"_s);
+    }
+
+    // Every page with something on it, in windows down to the smallest.
+    void pagesFitTheWindow_data()
+    {
+        QTest::addColumn<QSize>("size");
+        QTest::addColumn<bool>("sidebar"); // opened by hand where it is slim by itself
+        QTest::newRow("full") << QSize(1360, 860) << false;
+        QTest::newRow("small") << QSize(640, 480) << false;
+        QTest::newRow("tiny") << QSize(640, 700) << true; // with the tabs in the sidebar
+    }
+    void pagesFitTheWindow()
+    {
+        fillPages();
+        QFETCH(QSize, size);
+        QFETCH(bool, sidebar);
+        app->part<Settings>()->set(u"tabLayout"_s, sidebar ? u"side"_s : u"top"_s);
+        const QByteArray label = QTest::currentDataTag();
+        QStringList bad;
+        win->resize(size);
+        QTRY_COMPARE(js(u"cramped"_s).toBool(), size.width() < 820);
+        QCOMPARE(js(u"sidebarWanted"_s).toBool(), false);
+        if (sidebar)
+            js(u"commands.toggleSidebar()"_s);
+            for (const char *p : {"newtab", "history", "bookmarks", "reading", "downloads", "shield", "shield/sites", "shield/lists", "shield/rules", "shield/log", "performance",
+                                  "settings/appearance", "settings/layout", "settings/newtab", "settings/general", "settings/search", "settings/privacy", "settings/performance", "settings/workspaces", "settings/shortcuts", "settings/about",
+                                  "settings/shield", "settings/scripts", "settings/downloads", "settings/passwords", "settings/sessions", "settings/assistant", "settings/extensions", "settings/advanced"}) {
+                js(u"openPage('%1')"_s.arg(QString::fromLatin1(p)));
+                QTest::qWait(120);
+                for (const QString &m : misfits(js(u"currentTab"_s).value<QQuickItem *>(), js(u"currentTab"_s).value<QQuickItem *>()))
+                    bad.append(QString::fromLatin1(p) + u": "_s + m);
+                shot((label + '-' + QByteArray(p).replace('/', '-')).constData());
+            }
+        win->resize(1360, 860);
+        app->part<Settings>()->reset(u"tabLayout"_s);
+        bad.removeDuplicates();
+        QVERIFY2(bad.isEmpty(), qPrintable(u'\n' + bad.join(u'\n')));
+    }
+
+    // An update draws what changed; it does not build the rows again.
+    void updatesKeepTheRows()
+    {
+        fillPages();
+        for (const char *p : {"shield", "shield/log"}) {
+            js(u"openPage('%1')"_s.arg(QString::fromLatin1(p)));
+            QTest::qWait(300);
+            const auto rows = [&] {
+                QList<QQuickItem *> all;
+                const auto walk = [&](auto &&self, QQuickItem *in) -> void {
+                    for (QQuickItem *c : in->childItems()) {
+                        if (c->inherits("QQuickText"))
+                            all.append(c);
+                        self(self, c);
+                    }
+                };
+                walk(walk, js(u"currentTab"_s).value<QQuickItem *>());
+                return all;
+            };
+            const auto before = rows();
+            QStringList texts;
+            for (QQuickItem *i : before)
+                texts.append(i->property("text").toString());
+            QVERIFY(before.size() > 20);
+            QElapsedTimer t;
+            t.start();
+            for (int i = 0; i < 100; ++i) {
+                app->part<Shield>()->shouldBlock({.url = QUrl(u"https://ads.test/late-%1.js"_s.arg(i)), .page = QUrl(u"https://site-1.test/"_s), .category = u"script"_s, .type = "script"});
+                Q_EMIT app->part<Shield>()->activity();
+                QCoreApplication::processEvents();
+                QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            }
+            qInfo().noquote() << p << "update takes" << t.nsecsElapsed() / 100000 << "us";
+            // New rows come in at the front of the log; the others are the same ones as before.
+            const auto after = rows();
+            const auto same = std::count_if(before.cbegin(), before.cend(), [&](QQuickItem *i) { return after.contains(i); });
+            QStringList lost;
+            for (qsizetype i = 0; i < before.size(); ++i)
+                if (!after.contains(before[i]))
+                    lost.append(texts[i]);
+            QVERIFY2(QByteArray(p) == "shield/log" || lost.isEmpty(), qPrintable(lost.join(u" | ")));
+            QVERIFY2(same * 10 >= before.size(), p);
+        }
+    }
+
+    void activityFollowsTheFilter()
+    {
+        fillPages();
+        auto *shield = app->part<Shield>();
+        shield->shouldBlock({.url = QUrl(u"https://plain.test/picture.png"_s), .page = QUrl(u"https://plain.test/"_s), .category = u"image"_s, .type = "image"});
+        js(u"openPage('shield/log')"_s);
+        const auto lines = [&] { // host names that are listed
+            QSet<QString> found;
+            const auto walk = [&](auto &&self, QQuickItem *in) -> void {
+                for (QQuickItem *c : in->childItems()) {
+                    if (c->inherits("QQuickText") && c->isVisible() && c->property("text").toString().endsWith(u".test"))
+                        found.insert(c->property("text").toString());
+                    self(self, c);
+                }
+            };
+            walk(walk, js(u"currentTab"_s).value<QQuickItem *>());
+            return found;
+        };
+        QTRY_VERIFY(lines().contains(u"tracker.test"_s));
+        QVERIFY(!lines().contains(u"plain.test"_s));
+        QVERIFY(click(u"All"_s));
+        QTRY_VERIFY(lines().contains(u"plain.test"_s));
+        QVERIFY(click(u"Scripts"_s));
+        QTRY_VERIFY(lines().contains(u"ads.test"_s) && !lines().contains(u"plain.test"_s) && !lines().contains(u"tracker.test"_s));
+        shield->shouldBlock({.url = QUrl(u"https://newest.ads.test/x.js"_s), .page = QUrl(u"https://site-1.test/"_s), .category = u"script"_s, .type = "script"});
+        QTRY_VERIFY(lines().contains(u"newest.ads.test"_s));
+        QVERIFY(click(u"Clear"_s));
+        QTRY_VERIFY(!lines().contains(u"ads.test"_s));
+        js(u"openPage('shield/sites')"_s);
+        QTRY_VERIFY(lines().contains(u"shop.test"_s) && lines().contains(u"news.test"_s));
+        QVERIFY(click(u"Remove"_s)); // the first of the list
+        QTRY_COMPARE(app->part<SiteRules>()->list().size(), 2);
     }
 
     void recordsAShortcut()

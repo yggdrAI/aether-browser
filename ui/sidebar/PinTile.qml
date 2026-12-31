@@ -32,7 +32,7 @@ AGlass {
     Behavior on scale { NumberAnimation { duration: Theme.fast; easing.type: Theme.ease } }
     Accessible.role: Accessible.PageTab
     Accessible.name: name
-    Rectangle { visible: tile.current; anchors.fill: parent; radius: parent.radius; color: Theme.accentSoft }
+    Rectangle { opacity: tile.current ? 1 : 0; visible: opacity > 0; anchors.fill: parent; radius: parent.radius; color: Theme.accentSoft; Behavior on opacity { NumberAnimation { duration: Theme.normal } } }
     SiteBadge { anchors.centerIn: parent; visible: !tile.internal; size: 20; icon: tile.icon; host: Theme.bareHost(tile.url); opacity: tile.asleep ? 0.55 : tile.loading ? 0.7 : 1 }
     AIcon { anchors.centerIn: parent; visible: tile.internal; size: 18; name: "layout-grid" }
     AIcon { visible: tile.audible || tile.muted; name: tile.muted ? "volume-x" : "volume-2"; size: 11; anchors { right: parent.right; top: parent.top; margins: 4 } }

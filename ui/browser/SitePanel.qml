@@ -20,6 +20,10 @@ APopup {
     property bool temporary: true
     property bool touched: false
     property string openHost
+    transformOrigin: Popup.TopRight
+    property bool files: false           // single scripts instead of hosts
+    readonly property var scripts: opened && files ? (Shield.revision, Shield.scriptsOn(url, isPrivate)) : []
+    function fileRule(s) { return "||" + s.url.replace(/^[a-z]+:\/\//, "") + "^$script,domain=" + site; }
     readonly property var categories: ["script", "xhr", "frame", "image", "style", "font", "media", "other"]
     readonly property var categoryNames: ({ script: qsTr("Scripts"), xhr: qsTr("Data"), frame: qsTr("Frames"), image: qsTr("Images"), style: qsTr("Styles"), font: qsTr("Fonts"), media: qsTr("Media"), other: qsTr("Other"), popup: qsTr("Pop-ups"), redirect: qsTr("Redirects") })
 
@@ -72,18 +76,18 @@ APopup {
                 height: 30
                 text: panel.report.level === "off" ? qsTr("Turn on") : qsTr("Fix site")
                 iconName: panel.report.level === "off" ? "" : "wrench"
-                // One click for a site that does not work: off until the browser closes.
+                // For a site that does not work, until the browser closes: first only what tends to break pages, then everything.
                 onClicked: {
                     if (panel.report.level === "off") SiteRules.set(panel.site, "*", "shield", Prefs.shieldLevel === "off" ? "standard" : Prefs.shieldLevel, panel.isPrivate);
-                    else SiteRules.set(panel.site, "*", "shield", "off", true);
+                    else SiteRules.set(panel.site, "*", "shield", panel.report.level === "gentle" ? "off" : "gentle", true);
                     panel.reload();
                 }
-                ATooltip { visible: relax.hovered && panel.report.level !== "off"; text: qsTr("Site not working? This turns the Shield off here until you close AETHER, and reloads.") }
+                ATooltip { visible: relax.hovered && panel.report.level !== "off"; text: panel.report.level === "gentle" ? qsTr("Still not working? This turns the Shield off here until you close AETHER.") : qsTr("Site not working? This stops filtering ads and changing the page, but still blocks trackers. Until you close AETHER.") }
             }
         }
         ASegments {
             width: parent.width
-            options: [{ value: "off", label: qsTr("Off") }, { value: "standard", label: qsTr("Standard") }, { value: "strict", label: qsTr("Strict") }]
+            options: [{ value: "off", label: qsTr("Off") }, { value: "gentle", label: qsTr("Gentle") }, { value: "standard", label: qsTr("Standard") }, { value: "strict", label: qsTr("Strict") }]
             value: panel.report.level
             onPicked: v => panel.rule("*", "shield", v)
         }
@@ -103,20 +107,41 @@ APopup {
                 onPicked: v => panel.rule("*", "cookies", v)
             }
         }
+        AButton { width: parent.width; iconName: "eraser"; text: qsTr("Remove something from the page"); onClicked: { panel.close(); panel.tab.pick(); } }
         Rectangle { width: parent.width; height: 1; color: Theme.line }
         Item {
             width: parent.width; height: 26
-            AText { height: parent.height; text: qsTr("Connections"); font.weight: Font.DemiBold }
-            AText { x: 96; height: parent.height; text: panel.report.domains.length; color: Theme.textFaint }
+            Row { spacing: 14; height: parent.height
+                Repeater { model: [[false, qsTr("Connections")], [true, qsTr("Scripts")]]
+                    AText { id: kind; required property var modelData; height: parent.height; text: modelData[1]; font.weight: panel.files === modelData[0] ? Font.DemiBold : Font.Normal; color: panel.files === modelData[0] ? Theme.text : Theme.textFaint; TapHandler { onTapped: panel.files = kind.modelData[0] } HoverHandler { cursorShape: Qt.PointingHandCursor } } }
+                AText { height: parent.height; text: panel.files ? panel.scripts.length : panel.report.domains.length; color: Theme.textFaint }
+            }
             Row {
                 anchors.right: parent.right; spacing: 8; height: parent.height
-                visible: !panel.isPrivate
+                visible: !panel.isPrivate && !panel.files
                 AText { height: parent.height; text: qsTr("Remember changes"); font.pixelSize: Theme.small; color: Theme.textMuted }
                 ASwitch { on: !panel.temporary; onFlipped: v => panel.temporary = !v; anchors.verticalCenter: parent.verticalCenter; Accessible.name: qsTr("Remember changes") }
             }
         }
+        ListView { // one script at a time; these rules stay until they are undone
+            visible: panel.files
+            width: parent.width; height: Math.min(contentHeight, 260); clip: true; boundsBehavior: Flickable.StopAtBounds
+            model: panel.scripts
+            ScrollBar.vertical: ScrollBar { width: 6 }
+            delegate: Item {
+                id: file
+                required property var modelData
+                readonly property bool mine: FilterLists.customRules.split("\n").includes(panel.fileRule(modelData))
+                width: ListView.view.width - 8; height: 40
+                AText { x: 6; y: 3; width: parent.width - 50; text: file.modelData.name || "/"; font.pixelSize: Theme.small; elide: Text.ElideLeft; color: file.modelData.blocked || file.mine ? Theme.textFaint : Theme.text; font.strikeout: file.modelData.blocked || file.mine }
+                AText { x: 6; y: 20; width: parent.width - 50; text: file.modelData.host + (file.mine ? qsTr(" · blocked by you") : file.modelData.blocked ? qsTr(" · blocked") : ""); font.pixelSize: Theme.tiny; color: Theme.textFaint }
+                IconButton { anchors { right: parent.right; verticalCenter: parent.verticalCenter } visible: !panel.isPrivate && (file.mine || !file.modelData.blocked); width: 28; height: 28; iconSize: 14; iconName: file.mine ? "undo-2" : "ban"; active: file.mine; tip: file.mine ? qsTr("Allow this script again") : qsTr("Block this script here")
+                    onClicked: { if (file.mine) FilterLists.removeCustomRule(panel.fileRule(file.modelData)); else FilterLists.addCustomRule(panel.fileRule(file.modelData)); panel.touched = true; } }
+            }
+        }
         ListView {
             id: hosts
+            visible: !panel.files
             width: parent.width
             height: Math.min(contentHeight, 260)
             clip: true
@@ -175,7 +200,7 @@ APopup {
                 }
             }
         }
-        AText { visible: !panel.report.domains.length; text: qsTr("No requests seen yet. Reload the page to list them."); font.pixelSize: Theme.small; color: Theme.textFaint }
+        AText { visible: panel.files ? !panel.scripts.length : !panel.report.domains.length; text: qsTr("No requests seen yet. Reload the page to list them."); font.pixelSize: Theme.small; color: Theme.textFaint }
         Column {
             width: parent.width; visible: panel.granted.length > 0; spacing: 4
             Rectangle { width: parent.width; height: 1; color: Theme.line }

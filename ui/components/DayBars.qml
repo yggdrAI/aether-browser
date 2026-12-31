@@ -14,12 +14,13 @@ Item {
     property int hovered: -1
     implicitHeight: 130
     Rectangle { width: parent.width; height: 1; y: chart.height - 18; color: Theme.line }
-    Repeater {
-        model: chart.values
+    Rows {
+        id: bars
+        rows: chart.values
         Item {
             id: cell
-            required property var modelData
             required property int index
+            readonly property var modelData: bars.at(index)
             readonly property bool last: index === chart.values.length - 1
             x: index * chart.slot; width: chart.slot; height: chart.height
             HoverHandler { id: hover; onHoveredChanged: hovered ? chart.hovered = cell.index : chart.hovered === cell.index ? chart.hovered = -1 : undefined }

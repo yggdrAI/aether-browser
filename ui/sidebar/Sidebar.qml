@@ -13,11 +13,13 @@ Item {
     id: side
     required property var win
     readonly property bool onTop: Prefs.tabLayout === "top" // the tabs are elsewhere: a slim rail stays, or nothing
-    readonly property bool compact: Prefs.sidebarCollapsed || onTop
+    readonly property bool compact: onTop || (win.cramped ? !win.sidebarWanted : Prefs.sidebarCollapsed)
     readonly property bool gone: onTop && Prefs.sidebarCollapsed
     property string panel: "tabs"
     readonly property int inset: compact ? 10 : 12
-    width: gone ? 8 : compact ? 60 : Prefs.sidebarWidth
+    readonly property real wanted: gone ? 8 : compact ? 60 : win.cramped ? 250 : Prefs.sidebarWidth
+    readonly property bool resizing: grip.active
+    width: wanted
     Behavior on width { enabled: !grip.active; NumberAnimation { duration: Theme.normal; easing.type: Theme.ease } }
     onCompactChanged: if (compact) panel = "tabs"
     HoverHandler { onHoveredChanged: if (hovered) side.win.currentTab?.snap() } // so its preview is fresh
@@ -68,7 +70,7 @@ Item {
         Rectangle {
             x: 3 + picker.cell * picker.panels.findIndex(p => p.id === side.panel); y: 3; width: picker.cell; height: parent.height - 6; radius: Theme.radiusSmall
             color: Theme.dark ? Qt.alpha("#ffffff", 0.11) : "#ffffff"; border.color: Theme.line
-            Behavior on x { NumberAnimation { duration: Theme.normal; easing.type: Theme.ease } }
+            Behavior on x { NumberAnimation { duration: Theme.normal; easing.type: Theme.pop; easing.overshoot: Theme.bounce } }
         }
         Row {
             x: 3; y: 3
@@ -93,6 +95,8 @@ Item {
     Item {
         id: tabArea
         visible: !side.onTop && side.panel === "tabs"
+        onVisibleChanged: if (visible) tabsArrive.play()
+        Enter { id: tabsArrive; item: tabArea; rise: 0; slide: -18 }
         anchors { top: side.compact ? head.bottom : picker.bottom; topMargin: 10; bottom: foot.top; bottomMargin: 6 }
         x: side.inset; width: parent.width - 2 * x
         Flow { // pinned tabs
@@ -136,21 +140,33 @@ Item {
             section.property: "group"
             section.delegate: GroupHead { win: side.win; compact: side.compact }
             currentIndex: { side.win.currentId; return -1; }
-            moveDisplaced: Transition { NumberAnimation { property: "y"; duration: Theme.normal; easing.type: Theme.ease } }
-            displaced: Transition { NumberAnimation { property: "y"; duration: Theme.normal; easing.type: Theme.ease } }
-            add: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.normal } }
+            remove: Transition { NumberAnimation { property: "arrived"; to: 0; duration: Theme.normal; easing.type: Theme.ease } }
+            property bool jumps: false // see Glide
+            function jump() { jumps = true; calm.restart(); }
+            Timer { id: calm; interval: 50; onTriggered: list.jumps = false }
+            Connections {
+                target: list.model
+                function onRowsAboutToBeRemoved() { list.jump(); }
+                function onRowsAboutToBeMoved() { list.jump(); }
+                function onLayoutAboutToBeChanged() { list.jump(); }
+            }
+            ScrollTo { id: scroll; list: list }
             ScrollBar.vertical: AScrollBar { implicitWidth: 6; padding: 1 }
             Connections {
                 target: side.win.tabs
                 function onCurrentChanged() {
                     const i = side.win.tabs.idsIn(side.win.tabs.workspace).indexOf(side.win.tabs.current);
-                    if (i >= 0) Qt.callLater(() => list.positionViewAtIndex(i, ListView.Contain));
+                    if (i >= 0) Qt.callLater(() => scroll?.go(i));
                 }
             }
         }
     }
     Loader {
+        id: panelBox
         active: side.panel !== "tabs" && !side.compact; visible: active
+        onLoaded: panelArrive.play()
+        Enter { id: panelArrive; item: panelBox; rise: 0; slide: 18 }
+        Connections { target: side; function onPanelChanged() { if (side.panel !== "tabs") panelArrive.play(); } }
         anchors { top: picker.bottom; topMargin: 10; bottom: foot.top; bottomMargin: 6 }
         x: side.inset; width: parent.width - 2 * x
         sourceComponent: SidePanel { win: side.win; kind: side.panel; label: picker.panels.find(p => p.id === side.panel)?.name ?? "" }
@@ -165,7 +181,7 @@ Item {
         spacing: 8
         Flow {
             id: spaces
-            visible: !side.win.isPrivate && Workspaces.count > 1
+            visible: !side.win.isPrivate && Workspaces.count > 1 && !(side.compact && side.height < 640) // the badge on top offers them too
             width: parent.width
             spacing: 4
             Repeater {
@@ -179,7 +195,7 @@ Item {
                     readonly property bool active: workspaceId === side.win.tabs.workspace
                     readonly property int count: side.win.tabs.count, side.win.tabs.countIn(workspaceId)
                     // The active one tells its name; the others stay small.
-                    width: side.compact ? spaces.width : active ? Math.min(130, Math.ceil(label.advanceWidth) + 46) : 32; height: 32
+                    width: side.compact ? spaces.width : active ? Math.min(130, Math.ceil(label.advanceWidth) + 44, Math.max(80, spaces.width - (Workspaces.count - 1) * 36)) : 32; height: 32
                     Behavior on width { NumberAnimation { duration: Theme.normal; easing.type: Theme.ease } }
                     TextMetrics { id: label; text: dot.name; font.family: Theme.sans; font.pixelSize: Theme.small; font.weight: Font.Medium }
                     hoverEnabled: true; clip: true
@@ -251,8 +267,8 @@ Item {
     }
 
     Item { // resize
-        anchors { right: parent.right; rightMargin: -3; top: parent.top; bottom: parent.bottom }
-        width: 6; visible: !side.compact
+        x: side.win.mirrored ? -3 : side.width - 3; height: parent.height
+        width: 6; visible: !side.compact && !side.win.cramped
         HoverHandler { id: edge; cursorShape: Qt.SplitHCursor }
         Rectangle { anchors.centerIn: parent; width: 3; height: 44; radius: 2; color: Theme.accent; opacity: edge.hovered || grip.active ? 0.8 : 0; Behavior on opacity { NumberAnimation { duration: Theme.normal } } }
         DragHandler {
@@ -260,7 +276,7 @@ Item {
             target: null
             property real from
             onActiveChanged: if (active) from = side.width
-            onTranslationChanged: if (active) Prefs.set("sidebarWidth", Math.round(Math.max(224, Math.min(420, from + translation.x))))
+            onTranslationChanged: if (active) Prefs.set("sidebarWidth", Math.round(Math.max(224, Math.min(420, from + translation.x * (side.win.mirrored ? -1 : 1)))))
         }
     }
 }

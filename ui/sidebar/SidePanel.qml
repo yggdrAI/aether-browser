@@ -13,6 +13,8 @@ Item {
     required property var win
     required property string kind
     property string label
+    property bool closable: false
+    signal closed
     readonly property string words: field.text.trim()
     readonly property var entries: {
         switch (kind) {
@@ -33,6 +35,7 @@ Item {
         anchors.right: parent.right
         IconButton { visible: panel.kind === "reading"; width: 30; height: 30; iconSize: 16; iconName: "plus"; tip: qsTr("Add this page"); enabled: !!panel.win.currentTab && !panel.win.currentTab.internal; onClicked: panel.win.commands.readLater() }
         IconButton { width: 30; height: 30; iconSize: 15; iconName: "external-link"; tip: qsTr("Open as a page"); onClicked: panel.win.openPage(panel.kind) }
+        IconButton { visible: panel.closable; width: 30; height: 30; iconSize: 15; iconName: "x"; tip: qsTr("Close the panel"); onClicked: panel.closed() }
     }
     AField { id: field; visible: panel.kind !== "downloads"; y: 36; width: parent.width; height: 32; iconName: "search"; placeholderText: qsTr("Search") }
     ListView {

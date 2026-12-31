@@ -3,6 +3,7 @@
 # Everything but main(), so that the integration tests can start the real thing.
 qt_add_library(aether_app STATIC
     App.cpp App.h
+    BackdropProvider.cpp BackdropProvider.h
     CornerCutter.cpp CornerCutter.h
     IconProvider.cpp IconProvider.h
     Notifier.cpp Notifier.h
@@ -16,14 +17,15 @@ if(TARGET Qt6::DBus)
     target_link_libraries(aether_app PRIVATE Qt6::DBus)
     target_compile_definitions(aether_app PRIVATE AETHER_HAS_DBUS)
 endif()
-qt_add_shaders(aether_app shaders PREFIX / FILES shaders/corner.vert shaders/corner.frag)
+qt_add_shaders(aether_app shaders BATCHABLE PREFIX / FILES shaders/corner.vert shaders/corner.frag)
+qt_add_shaders(aether_app frost PREFIX / GLSL "300 es,150" FILES shaders/frost.frag)
 
 qt_add_executable(aether main.cpp)
 file(GLOB icons RELATIVE ${PROJECT_SOURCE_DIR}/resources CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/resources/icons/*.svg)
 list(TRANSFORM icons PREPEND ${PROJECT_SOURCE_DIR}/resources/)
 qt_add_resources(aether_app icons PREFIX / BASE ${PROJECT_SOURCE_DIR}/resources
     FILES ${icons} ${PROJECT_SOURCE_DIR}/resources/aether-browser.svg ${PROJECT_SOURCE_DIR}/resources/grain.png)
-set(scripts ${PROJECT_SOURCE_DIR}/resources/scripts/login.js ${PROJECT_SOURCE_DIR}/resources/scripts/autofill.js ${PROJECT_SOURCE_DIR}/resources/scripts/reader.js ${PROJECT_SOURCE_DIR}/third_party/readability/Readability.js)
+set(scripts ${PROJECT_SOURCE_DIR}/resources/scripts/login.js ${PROJECT_SOURCE_DIR}/resources/scripts/autofill.js ${PROJECT_SOURCE_DIR}/resources/scripts/reader.js ${PROJECT_SOURCE_DIR}/resources/scripts/sites.js ${PROJECT_SOURCE_DIR}/resources/scripts/media.js ${PROJECT_SOURCE_DIR}/resources/scripts/picker.js ${PROJECT_SOURCE_DIR}/third_party/readability/Readability.js)
 foreach(f ${scripts})
     get_filename_component(name ${f} NAME)
     set_source_files_properties(${f} PROPERTIES QT_RESOURCE_ALIAS ${name})

@@ -12,12 +12,15 @@ Item {
     readonly property var view: win.currentTab?.view ?? null
     property int matches: 0
     property int active: 0
-    visible: false
+    property bool open_: false
     width: 380; height: 46
-    function open() { if (!view) return; visible = true; field.forceActiveFocus(); field.selectAll(); find(0); }
-    function close() { if (!visible) return; visible = false; view?.findText(""); win.focusPage(); }
-    function find(flags) { if (view && visible) view.findText(field.text, flags); if (!field.text) matches = 0; }
-    onViewChanged: visible = false
+    visible: open_ || opacity > 0; opacity: open_ ? 1 : 0
+    transform: Translate { y: bar.open_ ? 0 : -14 * Theme.travel; Behavior on y { NumberAnimation { duration: Theme.normal; easing.type: Theme.pop; easing.overshoot: Theme.bounce } } }
+    Behavior on opacity { NumberAnimation { duration: Theme.fast } }
+    function open() { if (!view) return; open_ = true; field.forceActiveFocus(); field.selectAll(); find(0); }
+    function close() { if (!open_) return; open_ = false; view?.findText(""); win.focusPage(); }
+    function find(flags) { if (view && open_) view.findText(field.text, flags); if (!field.text) matches = 0; }
+    onViewChanged: open_ = false
     Connections {
         target: bar.view
         function onFindTextFinished(result) { bar.matches = result.numberOfMatches; bar.active = result.activeMatch; }

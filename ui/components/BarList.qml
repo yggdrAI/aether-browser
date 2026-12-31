@@ -11,11 +11,13 @@ Column {
     property int labelWidth: 150
     readonly property real peak: Math.max(1, ...rows.map(r => r.value))
     spacing: 6
-    Repeater {
-        model: list.rows
+    Rows {
+        id: bars
+        rows: list.rows
         Item {
             id: row
-            required property var modelData
+            required property int index
+            readonly property var modelData: bars.at(index)
             width: list.width; height: 22
             AText { width: list.labelWidth - 10; height: parent.height; text: row.modelData.label; font.pixelSize: Theme.small; color: Theme.textMuted; elide: Text.ElideMiddle }
             Rectangle {

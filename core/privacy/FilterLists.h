@@ -24,6 +24,7 @@ class Settings;
 class FilterLists : public QAbstractListModel
 {
     Q_OBJECT
+    Q_PROPERTY(int revision READ revision NOTIFY statusChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY statusChanged)
     Q_PROPERTY(bool ready READ ready NOTIFY statusChanged)
     Q_PROPERTY(int ruleCount READ ruleCount NOTIFY statusChanged)
@@ -52,6 +53,8 @@ public:
 
     // Loads the compiled engines and starts the update timer.
     void start();
+    int revision() const { return m_revision; }
+    Q_INVOKABLE bool isEnabled(const QString &id) const;
     Q_INVOKABLE void updateAll();
     Q_INVOKABLE void setEnabled(const QString &id, bool enabled);
     // Both return an error text, or an empty string on success.
@@ -59,6 +62,7 @@ public:
     Q_INVOKABLE QString saveCustomRules(const QString &text);
     Q_INVOKABLE void removeList(const QString &id);
     Q_INVOKABLE void addCustomRule(const QString &rule);
+    Q_INVOKABLE void removeCustomRule(const QString &rule);
     // [{line, text}] for every line that is not a valid rule
     Q_INVOKABLE QVariantList checkRules(const QString &text) const;
 
@@ -92,6 +96,7 @@ private:
     Settings *m_settings;
     QString m_dir, m_cacheDir, m_customRules;
     QList<List> m_lists;
+    int m_revision = 0;
     QHash<QString, std::shared_ptr<FilterEngine>> m_engines;
     QNetworkAccessManager m_network;
     QTimer m_updateTimer, m_compileTimer;

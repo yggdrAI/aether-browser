@@ -94,7 +94,49 @@ Item {
         renewing = false;
     }
     property bool renewing: false
+    readonly property string aheadScript: "(()=>{if(!/^https?:$/.test(location.protocol)||navigator.connection?.saveData||document.querySelector('script[type=speculationrules]'))return;"
+        + "const not=['logout','log-out','log_out','logoff','signout','sign-out','sign_out','signoff','delete','remove','unsubscribe','cancel','/cart','/buy','/order','checkout','confirm','download','/edit','add-to','addto','vote'].map(w=>'[href*=\"'+w+'\" i]').join();"
+        + "const s=document.createElement('script');s.type='speculationrules';s.textContent=JSON.stringify({prefetch:[{source:'document',eagerness:'moderate',where:{and:[{href_matches:{pathname:'/*',search:''}},{not:{selector_matches:'[download],[target],[rel~=nofollow],[onclick],[role=button],'+not}}]}}]});"
+        + "document.head?.append(s)})()"
     readonly property string uid: App.uniqueId()
+    // ---- media, and taking things off the page ------------------------------------
+    function media(what, value, done) {
+        if (!view || internal) { done?.(null); return; }
+        evaluate(App.pageTool("media") + ";window.__aetherMedia" + (what ? `.act(${JSON.stringify(what)},${JSON.stringify(value ?? null)})` : ".state()"), r => done?.(r ?? null));
+    }
+    property bool picking: false
+    property var picked: null            // { selector, count }
+    function pick() {
+        if (!view || internal) return;
+        picked = null; picking = true;
+        evaluate(App.pageTool("picker") + ";1", () => {});
+        view.forceActiveFocus();
+    }
+    function endPick() { if (!picking) return; picking = false; picked = null; if (view) evaluate("window.__aetherPick?.end()", () => {}); }
+    Timer {
+        interval: 180; repeat: true; running: tab.picking && tab.shown
+        onTriggered: tab.evaluate("window.__aetherPick?.result??null", r => { if (r?.cancelled) tab.endPick(); else if (JSON.stringify(r) !== JSON.stringify(tab.picked)) tab.picked = r; })
+    }
+    function widen() { evaluate("window.__aetherPick?.wider()", r => { if (r) tab.picked = r; }); }
+    function pickAgain() { evaluate("window.__aetherPick?.again()", () => {}); picked = null; }
+    function hidePicked() {
+        const s = picked?.selector;
+        if (!s) return;
+        const rule = Shield.siteOf(url) + "##" + s;
+        evaluate(`(()=>{const c=new CSSStyleSheet();c.replaceSync(${JSON.stringify(s + "{display:none!important}")});document.adoptedStyleSheets=[...document.adoptedStyleSheets,c];(window.__aetherHidden??={})[${JSON.stringify(s)}]=c})()`, () => {});
+        endPick();
+        if (!ephemeral) FilterLists.addCustomRule(rule);
+        win.toast(ephemeral ? qsTr("Hidden until you leave the page") : qsTr("Removed from this site"), "good", qsTr("Undo"), () => {
+            FilterLists.removeCustomRule(rule);
+            if (tab?.view) tab.evaluate(`(()=>{const c=window.__aetherHidden?.[${JSON.stringify(s)}];document.adoptedStyleSheets=document.adoptedStyleSheets.filter(x=>x!==c)})()`, () => {});
+        });
+    }
+    readonly property var siteWishes: ({ siteFast: Prefs.siteFast, ytQuality: Prefs.ytQuality, ytSpeed: Prefs.ytSpeed, ytTheatre: Prefs.ytTheatre, ytShorts: Prefs.ytShorts, ytComments: Prefs.ytComments, ytRelated: Prefs.ytRelated, ytHome: Prefs.ytHome,
+        ytEndCards: Prefs.ytEndCards, ytNext: Prefs.ytNext, ytAsks: Prefs.ytAsks, xTrends: Prefs.xTrends, xPromos: Prefs.xPromos, xCounts: Prefs.xCounts, xWide: Prefs.xWide, xFollowing: Prefs.xFollowing, chatWide: Prefs.chatWide })
+    function siteTool(target) {
+        const host = String(target).replace(/^[a-z-]+:\/\/(?:[^@/]*@)?/i, "").replace(/[:/?#].*$/, "").toLowerCase();
+        return /(^|\.)(youtube|x|twitter|chatgpt|claude|openai)\.(com|ai)$|^gemini\.google\.com$/.test(host) ? `(${App.pageTool("sites")})(${JSON.stringify(siteWishes)},${JSON.stringify(host)})` : "";
+    }
     // What a later session needs: the steps of this view added to the trail.
     function wholeTrail() {
         if (!view || internal) return trail;
@@ -192,6 +234,13 @@ Item {
         if (allow) ask.accept(); else ask.reject();
         asks = asks.filter(a => a !== ask);
     }
+    // For the processor limit: paused, but not taken out of memory.
+    function calm() {
+        if (!view || internal || shown || view.lifecycleState !== WebEngineView.LifecycleState.Active) return false;
+        if (protectedTab || view.loading || view.recentlyAudible || Downloads.isDownloading(view) || view.recommendedState === WebEngineView.LifecycleState.Active) return false;
+        view.lifecycleState = WebEngineView.LifecycleState.Frozen;
+        return true;
+    }
     function applyState(next) {
         if (!view || shown || view.lifecycleState === next) return;
         view.lifecycleState = next;
@@ -241,7 +290,8 @@ Item {
                             shield: "ShieldPage", performance: "PerformancePage", settings: "SettingsPage" };
             return "../pages/" + (pages[tab.pageName] ?? "NewTabPage") + ".qml";
         }
-        onLoaded: { item.tab = tab; tab.tell("title", item.title); if (tab.current) item.forceActiveFocus(); }
+        onLoaded: { item.tab = tab; tab.tell("title", item.title); if (tab.current) item.forceActiveFocus(); pageArrives.play(); }
+        Enter { id: pageArrives; item: pageLoader; rise: 8 }
     }
 
     // ---- web view -----------------------------------------------------------
@@ -272,6 +322,7 @@ Item {
                 localContentCanAccessRemoteUrls: false
                 dnsPrefetchEnabled: Prefs.dnsMode !== "system" // names then go to the chosen provider only
                 backForwardCacheEnabled: true
+                playbackRequiresUserGesture: Prefs.blockAutoplay
                 hyperlinkAuditingEnabled: false
                 unknownUrlSchemePolicy: WebEngineSettings.DisallowUnknownUrlSchemes
                 // New windows always arrive at onNewWindowRequested, which decides.
@@ -284,7 +335,7 @@ Item {
 
             // Everything that has to be in place before the page starts.
             function prepare(target) {
-                Shield.beginPage(target, tab.ephemeral, Workspaces.get(tab.workspace).shield ?? "");
+                Shield.beginPage(target, tab.ephemeral, tab.ephemeral && Prefs.privateStrict ? "strict" : Workspaces.get(tab.workspace).shield ?? "");
                 settings.javascriptEnabled = Shield.javaScriptAllowed(target);
                 const scripts = [{
                     name: "aether-input", injectionPoint: WebEngineScript.DocumentCreation, worldId: WebEngineScript.ApplicationWorld,
@@ -292,11 +343,15 @@ Item {
                     sourceCode: "window.__aetherTyped=new Set();addEventListener('input',e=>{if(e.isTrusted&&e.target.type!=='search')__aetherTyped.add(e.target)},true);addEventListener('submit',()=>__aetherTyped.clear(),true)"
                 }];
                 if (Vault.available) scripts.push({ name: "aether-login", injectionPoint: WebEngineScript.DocumentCreation, worldId: WebEngineScript.ApplicationWorld, sourceCode: App.loginScript() });
+                // Links of the same site are fetched when the pointer rests on them, so the click finds them there.
+                // Only plain addresses: nothing with a query, and nothing that sounds as if it did something.
+                if (Prefs.loadAhead) scripts.push({ name: "aether-ahead", injectionPoint: WebEngineScript.DocumentReady, worldId: WebEngineScript.ApplicationWorld, sourceCode: tab.aheadScript });
                 const blur = Shield.levelFor(target) === "off" ? "" : Shield.fingerprintScript();
                 if (blur) scripts.push({ name: "aether-fingerprint", injectionPoint: WebEngineScript.DocumentCreation, worldId: WebEngineScript.MainWorld, runsOnSubFrames: true, sourceCode: blur });
                 userScripts.collection = scripts;
                 place("calls", WebEngineScript.MainWorld, target, Shield.pageScript(target));
                 place("hide", WebEngineScript.ApplicationWorld, target, Shield.cosmeticScript(target));
+                place("site", WebEngineScript.MainWorld, target, tab.siteTool(target));
             }
             // Scripts for one site. When a link leads to another site, its process
             // already has the scripts of this view, too early to know the site. What
@@ -312,7 +367,7 @@ Item {
                 script.sourceCode = `if(location.hostname===${JSON.stringify(host)}){${code}}`;
                 all.insert(script);
             }
-            function unplace() { place("calls"); place("hide"); }
+            function unplace() { place("calls"); place("hide"); place("site"); }
             Component.onDestruction: unplace()
             function hideGeneric() {
                 if (!Prefs.cosmeticFiltering || !Shield.siteOf(url)) return;
@@ -345,7 +400,7 @@ Item {
                 if (info.status === WebEngineView.LoadStartedStatus) {
                     if (!tab.pendingCertificate) tab.problem = null;
                     tab.asks.forEach(a => a.reject());
-                    tab.asks = []; tab.blockedPopups = []; tab.logins = []; tab.reading = false;
+                    tab.asks = []; tab.blockedPopups = []; tab.logins = []; tab.reading = false; tab.picking = false; tab.picked = null;
                 } else if (info.status === WebEngineView.LoadSucceededStatus
                            // The site answered with a page of its own, such as “not found” or a CAPTCHA.
                            || info.status === WebEngineView.LoadFailedStatus && info.errorDomain === WebEngineLoadingInfo.HttpStatusCodeDomain) {
@@ -503,6 +558,12 @@ Item {
     Column {
         anchors { top: parent.top; topMargin: 10; horizontalCenter: parent.horizontalCenter }
         spacing: 8
+        Notice {
+            visible: tab.picking
+            iconName: "crosshair"
+            text: !tab.picked ? qsTr("Click what you want to remove. Esc ends it.") : tab.picked.count > 1 ? qsTr("Remove these %1 parts from this site?").arg(tab.picked.count) : qsTr("Remove this from the site?")
+            actions: tab.picked ? [{ text: qsTr("Remove"), primary: true, run: () => tab.hidePicked() }, { text: qsTr("Wider"), run: () => tab.widen() }, { text: qsTr("Other"), run: () => tab.pickAgain() }, { icon: "x", run: () => tab.endPick() }] : [{ icon: "x", run: () => tab.endPick() }]
+        }
         Repeater {
             model: tab.asks
             Notice {

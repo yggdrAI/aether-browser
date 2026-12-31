@@ -18,7 +18,7 @@ class AddressResolver : public QObject
 public:
     explicit AddressResolver(Settings *settings, QObject *parent = nullptr);
 
-    Q_INVOKABLE QUrl resolve(const QString &input) const;
+    Q_INVOKABLE QUrl resolve(const QString &input, const QString &engine = {}) const; // the engine for plain words
     // The address the input stands for; empty if it is a search.
     Q_INVOKABLE QUrl asAddress(const QString &input) const;
     Q_INVOKABLE QUrl searchUrl(const QString &terms, const QString &engineId = {}) const;

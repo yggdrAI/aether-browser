@@ -32,23 +32,34 @@ Item {
 
     // In the sidebar a pinned tab is a tile above the list; it keeps its place here.
     readonly property bool tucked: pinned && !strip
-    width: strip ? (folded ? 0 : pinned ? 44 : stripWidth) : list?.width ?? 0; height: folded || tucked ? 0 : strip ? 36 : 38
-    visible: !folded && !tucked
+    property real openness: folded ? 0 : 1 // of its group
+    Behavior on openness { enabled: Theme.settled; NumberAnimation { duration: Theme.normal; easing.type: Theme.ease } }
+    width: strip ? (pinned ? 44 : stripWidth) * room : list?.width ?? 0; height: tucked ? 0 : strip ? 36 : 38 * room
+    property real arrived: 1 // a new tab opens its own gap, one that goes closes it
+    readonly property real room: openness * arrived
+    ListView.onAdd: if (Theme.settled && Theme.moving) arrive.restart()
+    NumberAnimation { id: arrive; target: row; property: "arrived"; from: 0; to: 1; duration: Theme.normal; easing.type: Theme.ease }
+    visible: !tucked && room > 0
+    clip: room < 1
     z: drag.active ? 2 : 0
 
     Rectangle {
         id: tile
+        transform: Glide { item: row; across: row.strip; jumps: !drag.active && (row.list?.jumps ?? false) }
         width: row.width - (row.strip ? 4 : 0); height: row.height - (row.strip ? 0 : 2)
         radius: Theme.radius
         color: row.current ? "transparent" : hover.hovered || drag.active ? Theme.hover : "transparent"
-        AGlass { anchors.fill: parent; radius: parent.radius; hovered: true; visible: row.current; border.color: Theme.lineStrong }
+        AGlass { anchors.fill: parent; radius: parent.radius; hovered: true; opacity: row.current ? 1 : 0; visible: opacity > 0; border.color: Theme.lineStrong; Behavior on opacity { NumberAnimation { duration: Theme.fast } } }
         Behavior on color { ColorAnimation { duration: Theme.fast } }
         Behavior on x { enabled: !drag.active; NumberAnimation { duration: Theme.normal; easing.type: Theme.ease } }
         Behavior on y { enabled: !drag.active; NumberAnimation { duration: Theme.normal; easing.type: Theme.ease } }
-        scale: drag.active ? 1.02 : 1
+        opacity: row.room
+        scale: drag.active ? 1.03 : 1
+        Behavior on scale { NumberAnimation { duration: Theme.normal; easing.type: Theme.pop; easing.overshoot: Theme.bounce } }
         Rectangle {
             visible: row.group !== "" && !row.current || row.current && row.strip
-            width: row.strip ? 20 : 3; height: row.strip ? 2 : 16; radius: 2
+            Behavior on width { enabled: row.strip; NumberAnimation { duration: Theme.normal; easing.type: Theme.ease } }
+            width: row.strip ? (row.current ? 20 : 10) : 3; height: row.strip ? 2 : 16; radius: 2
             x: row.strip ? (parent.width - width) / 2 : 0; y: row.strip ? parent.height - height : (parent.height - height) / 2
             gradient: Gradient { GradientStop { position: 0; color: row.current ? Theme.accent : Theme.hostColor(row.group) } GradientStop { position: 1; color: row.current ? Theme.accentCool : Theme.hostColor(row.group) } }
         }
@@ -57,7 +68,7 @@ Item {
             width: 18; height: 18
             x: row.compact || row.strip && row.pinned ? (tile.width - width) / 2 : 11; anchors.verticalCenter: parent.verticalCenter
             opacity: row.asleep && !row.current ? 0.5 : 1
-            SiteBadge { anchors.fill: parent; visible: !row.internal && !row.loading; icon: row.icon; host: Theme.bareHost(row.url) }
+            SiteBadge { anchors.fill: parent; visible: !row.internal && opacity > 0; opacity: row.loading ? 0 : 1; scale: row.loading ? Theme.shrunk(0.5) : 1; Behavior on opacity { NumberAnimation { duration: Theme.normal } } Behavior on scale { NumberAnimation { duration: Theme.normal; easing.type: Theme.pop; easing.overshoot: Theme.bounce } } icon: row.icon; host: Theme.bareHost(row.url) }
             AIcon {
                 anchors.centerIn: parent; visible: row.internal; size: 16; color: row.current ? Theme.accentText : Theme.textMuted
                 name: ({ history: "history", bookmarks: "bookmark", downloads: "download", reading: "book-open", shield: "shield", performance: "gauge", settings: "settings" })[String(row.url).replace(/^aether:\/*/, "").replace(/[/?#].*$/, "")] ?? "layout-grid"

@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <QDate>
 #include <QHash>
 #include <QMap>
 #include <QObject>
@@ -81,8 +82,9 @@ public:
 
     // {level, blocked, ads, trackers, social, scripts, domains:[...]}
     Q_INVOKABLE QVariantMap report(const QUrl &page, bool isPrivate) const;
+    Q_INVOKABLE QVariantList scriptsOn(const QUrl &page, bool isPrivate) const; // [{url, host, name, blocked}]
     Q_INVOKABLE int blockedOn(const QUrl &page, bool isPrivate) const;
-    // Newest first: {time, site, host, url, category, reason, blocked}
+    // Newest first: {serial, time, site, host, url, category, reason, blocked}
     Q_INVOKABLE QVariantList log(const QString &filter, int limit) const;
     Q_INVOKABLE QVariantList topBlocked(int limit) const;
     Q_INVOKABLE QVariantList daily(int days) const; // [{day, count}]
@@ -118,8 +120,10 @@ private:
     struct Page {
         int counts[ReasonCount] = {};
         QHash<QString, Domain> domains;
+        QMap<QString, bool> scripts; // address without query -> blocked
     };
     struct Entry {
+        qint64 serial;
         qint64 time;
         QString site, host, url, category;
         Reason reason;
@@ -143,6 +147,9 @@ private:
     QSet<QString> m_httpAllowed, m_upgraded, m_dangerAllowed;
     QTimer m_notify, m_save;
     int m_revision = 0;
+    qint64 m_serial = 0; // of the last log entry
+    mutable QHash<QString, qint64> m_daily;    // what is stored per day, kept for daily()
+    mutable std::pair<QDate, int> m_dailyFor;  // the day and span it was read for
 
     struct CookiePolicy {
         bool blockThirdParty = true;

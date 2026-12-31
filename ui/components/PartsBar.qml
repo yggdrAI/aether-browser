@@ -14,11 +14,12 @@ Column {
     spacing: 14
     Row {
         width: parent.width; height: 14; spacing: 2
-        Repeater {
-            model: bar.parts
+        Rows {
+            id: blocks
+            rows: bar.parts
             Rectangle {
-                required property var modelData
                 required property int index
+                readonly property var modelData: blocks.at(index)
                 width: Math.max(3, (bar.width - 2 * (bar.parts.length - 1)) * modelData.value / bar.sum); height: 14; radius: 4
                 color: modelData.color; opacity: bar.at < 0 || bar.at === index ? 1 : 0.35
                 Behavior on width { NumberAnimation { duration: Theme.slow; easing.type: Theme.ease } }
@@ -29,11 +30,12 @@ Column {
     }
     Flow {
         width: parent.width; spacing: 22
-        Repeater {
-            model: bar.parts
+        Rows {
+            id: names
+            rows: bar.parts
             Row {
-                required property var modelData
                 required property int index
+                readonly property var modelData: names.at(index)
                 spacing: 8; opacity: bar.at < 0 || bar.at === index ? 1 : 0.5
                 Rectangle { width: 9; height: 9; radius: 3; color: parent.modelData.color; anchors.verticalCenter: parent.verticalCenter }
                 AText { text: parent.modelData.label; font.pixelSize: Theme.small; color: Theme.textMuted }
