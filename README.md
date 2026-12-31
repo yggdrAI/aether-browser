@@ -28,7 +28,7 @@ Version 0.3.0 is an early release: usable, tested on one computer (Linux), not y
 
 ## Install
 
-Android 9 and newer — see [the mobile port, APK build and GitHub updates](android/README.md).
+[Download AETHER for Android 9 or newer](https://github.com/yggdrAI/aether-browser/releases/tag/android-current). Choose the highest numbered APK. See [mobile features and updates](android/README.md).
 
 Arch and CachyOS:
 

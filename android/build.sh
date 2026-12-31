@@ -5,8 +5,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 tools="${ANDROID_HOME:?Set ANDROID_HOME}/build-tools/36.0.0"
 jar="$ANDROID_HOME/platforms/android-36/android.jar"
-code=${VERSION_CODE:-1}
-repo=${GITHUB_REPOSITORY:-}
+code=${VERSION_CODE:-2}
+repo=${GITHUB_REPOSITORY:-yggdrAI/aether-browser}
 [[ -z $repo || $repo =~ ^[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$ ]] || exit 2
 [[ $code =~ ^[1-9][0-9]{0,8}$ ]] || exit 2
 mkdir -p build/android dist
@@ -30,6 +30,12 @@ javac -encoding UTF-8 --release 11 -classpath "$jar" -d "$out/classes" "$out/org
 "$tools/d8" --min-api 28 --lib "$jar" --output "$out" "$out"/classes/org/aether/browser/*.class
 (cd "$out" && jar uf base.apk classes.dex)
 "$tools/zipalign" -f 4 "$out/base.apk" "$out/aligned.apk"
+if [[ ${1:-} == --check ]]; then
+    "$tools/zipalign" -c 4 "$out/aligned.apk"
+    "$tools/aapt" dump badging "$out/aligned.apk" > "$out/badging"
+    grep -F "package: name='org.aether.browser' versionCode='$code'" "$out/badging"
+    exit 0
+fi
 if [[ -z ${KEYSTORE:-} ]]; then
     [[ -z ${CI:-} ]] || exit 1
     umask 077

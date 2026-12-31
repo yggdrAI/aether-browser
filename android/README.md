@@ -3,13 +3,15 @@
 
 # AETHER for Android
 
-Install [AETHER-1.apk](../dist/AETHER-1.apk) locally on Android 9 or newer. The APK uses Android System WebView, which should be kept updated. The release workflow publishes later APKs on the public repository's **Releases → AETHER for Android** page.
+Install the highest numbered APK from [AETHER for Android](https://github.com/yggdrAI/aether-browser/releases/tag/android-current) on Android 9 or newer. The APK uses Android System WebView, which should be kept updated. Build 2 and later check this public repository for updates by default. If you installed build 1, install the newer APK over it or enter `yggdrAI/aether-browser` under **⋯ → App updates**.
 
 The bottom bar has back, forward, new tab, open tabs and menu controls. Tap the shield to change tracker blocking or JavaScript globally. Searches use DuckDuckGo and support the desktop search shortcuts. Only the active WebView is kept alive. Tabs restore their last URLs, so switching can discard form input, scroll position and back history. The app stores bookmarks, open URLs and up to 200 recent visits locally. Clearing history leaves tabs, cookies and site storage intact.
 
 This mobile version uses a small tracker domain list. It does not include the desktop Rust filter engine, private profiles, workspaces, extensions, assistant, password vault or the full desktop settings. Explicit HTTP URLs are allowed. Bare domains default to HTTPS.
 
-## Enable updates from GitHub
+## Configure automated releases for maintainers
+
+Without signing secrets, CI checks the APK build and skips publishing. Maintainers can still upload locally signed APKs to the same release.
 
 1. Use a public GitHub repository for this project. Only trusted people should be able to push to `main` or change its workflows. Keep GitHub Actions enabled. The workflow needs permission to write releases.
 2. **Back up the entire ignored directory `android/.signing/` securely.** It contains the private key and its password. Losing the key prevents upgrading existing installations. Never commit, share or attach these files to releases.
@@ -22,7 +24,7 @@ This mobile version uses a small tracker domain list. It does not include the de
    ```
 
 4. Push the Android sources, resources, license, ignore rules and `.github/workflows/android.yml` to `main`. Each push runs the tests, signs a new APK and uploads it to the rolling `android-current` prerelease. A manual workflow run on main also works. Keep the workflow run counter increasing. The version code is the run number plus one. If the workflow is recreated, raise the offset to exceed all published builds. The two highest numbered APKs are retained.
-5. In the local APK, open **⋯ → App updates**, enter `OWNER/REPOSITORY` and select **Save and check**. GitHub-built APKs default to their build repository on fresh installs. Saving an empty field disables automatic checks.
+5. To switch repositories, open **⋯ → App updates**, enter `OWNER/REPOSITORY` and select **Save and check**. GitHub-built APKs default to their build repository on fresh installs. Saving an empty field disables automatic checks.
 
 AETHER checks the public GitHub Releases API on launch or resume when six hours have passed since a successful check. Failed automatic checks retry on a later resume after 15 minutes. Checking contacts GitHub directly. The user approves the download. AETHER checks GitHub's SHA-256 digest, the package ID, the higher version code and the installed signing certificate before opening the Android installer. Android can ask to allow installations from AETHER and requires confirmation. There is no background service or silent installation.
 
@@ -33,7 +35,7 @@ On Linux, use JDK 21 on PATH, OpenSSL, librsvg (`rsvg-convert`), and an Android 
 ```sh
 android/build.sh
 # Optional preconfigured build for a specific repository
-GITHUB_REPOSITORY=OWNER/REPOSITORY VERSION_CODE=1 android/build.sh
+GITHUB_REPOSITORY=OWNER/REPOSITORY VERSION_CODE=2 android/build.sh
 ```
 
 The build runs Java assertion tests, packages the app, signs it and verifies the output in `dist/`. The first local build creates a key if none exists. Restore the original signing directory before building on another computer. CI requires a PKCS12 keystore path in `KEYSTORE` with its password in `STORE_PASSWORD`.
