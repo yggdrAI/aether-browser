@@ -229,7 +229,7 @@ Item {
                             anchors.centerIn: parent
                             iconName: side.win.icons[nav.modelData] ?? "command"; tip: side.win.labelOf(nav.modelData)
                             active: side.win.isOn(nav.modelData)
-                            onClicked: side.win.commands[nav.modelData]?.()
+                            onClicked: side.win.runButton(nav.modelData)
                             Rectangle { // running downloads
                                 visible: nav.modelData === "downloads" && Downloads.active > 0
                                 height: 3; radius: 2; color: Theme.accent; anchors { bottom: parent.bottom; left: parent.left; margins: 3 }

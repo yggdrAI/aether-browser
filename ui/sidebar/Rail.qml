@@ -95,7 +95,7 @@ Item {
                 IconButton {
                     required property string modelData
                     width: 38; height: 36; iconSize: 18; iconName: rail.win.icons[modelData] ?? "command"; tip: rail.win.labelOf(modelData)
-                    active: rail.win.isOn(modelData); onClicked: rail.win.commands[modelData]?.()
+                    active: rail.win.isOn(modelData); onClicked: rail.win.runButton(modelData)
                 }
             }
         }

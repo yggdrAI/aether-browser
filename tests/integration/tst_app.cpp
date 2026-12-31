@@ -136,7 +136,7 @@ class TestApp : public QObject
         for (QQuickItem *c : root->childItems()) {
             if (!c->isVisible())
                 continue;
-            for (const char *p : {"text", "tip"})
+            for (const char *p : {"text", "tip", "objectName"})
                 if (c->property(p).toString() == accessibleName && c->property("down").isValid())
                     return c;
             if (QQuickItem *f = find(accessibleName, c))
@@ -393,6 +393,112 @@ private Q_SLOTS:
         app->part<Settings>()->reset(u"tabLayout"_s);
     }
 
+    void addressButtons_data()
+    {
+        QTest::addColumn<QString>("layout");
+        QTest::newRow("top") << u"top"_s;
+        QTest::newRow("side") << u"side"_s;
+    }
+
+    void addressButtons()
+    {
+        QFETCH(QString, layout);
+        auto *settings = app->part<Settings>();
+        settings->set(u"tabLayout"_s, layout);
+        settings->set(u"animations"_s, true);
+        auto *library = app->part<Library>();
+        auto press = [&](QQuickItem *item) {
+            if (!item || !item->isVisible() || !item->isEnabled())
+                return false;
+            const QPoint point = item->mapToScene({item->width() / 2, item->height() / 2}).toPoint();
+            QTest::mouseMove(win, point);
+            QTest::mouseClick(win, Qt::LeftButton, {}, point);
+            return true;
+        };
+        js(u"focusPage()"_s);
+        go(u"news.test/two"_s);
+        QVERIFY(loaded(u"Two"_s));
+        QTest::qWait(350);
+        QVERIFY(press(js(u"addressBar"_s).value<QQuickItem *>()));
+        QTRY_VERIFY(js(u"addressBar.editing"_s).toBool());
+        type(u"news.test:%1/article"_s.arg(server.serverPort()));
+        QTest::keyClick(win, Qt::Key_Return);
+        QVERIFY(loaded(u"Article"_s));
+        QVERIFY(click(u"Back"_s));
+        QVERIFY(loaded(u"Two"_s));
+        QVERIFY(click(u"Forward"_s));
+        QVERIFY(loaded(u"Article"_s));
+        const auto requests = server.seen.count(u"news.test/article"_s);
+        QVERIFY(click(u"Reload"_s));
+        QTRY_VERIFY(server.seen.count(u"news.test/article"_s) > requests);
+        QVERIFY(loaded(u"Article"_s));
+        auto *bookmark = layout == u"top" ? js(u"star"_s).value<QQuickItem *>()
+                                          : win->findChild<QQuickItem *>(u"addressBookmark"_s);
+        QVERIFY(press(bookmark));
+        QTRY_VERIFY(js(u"star.saved"_s).toBool());
+        QVERIFY(press(bookmark));
+        QTRY_VERIFY(!js(u"star.saved"_s).toBool());
+        QVERIFY(click(u"Not encrypted. Site settings"_s));
+        QTRY_VERIFY(js(u"sitePanel?.opened"_s).toBool());
+        QTest::keyClick(win, Qt::Key_Escape);
+        QTRY_VERIFY(!js(u"sitePanel.visible"_s).toBool());
+        QVERIFY(click(u"addressShield"_s));
+        QTRY_VERIFY(js(u"sitePanel.opened"_s).toBool());
+        QTest::keyClick(win, Qt::Key_Escape);
+        QTRY_VERIFY(!js(u"sitePanel.visible"_s).toBool());
+        const auto action = [&](const QString &name) {
+            return press(js(u"right.children.find(c => c.modelData === '%1')"_s.arg(name)).value<QQuickItem *>());
+        };
+        QVERIFY(action(u"readLater"_s));
+        QTRY_COMPARE(library->reading().size(), 1);
+        QVERIFY(action(u"readLater"_s));
+        QTRY_COMPARE(library->reading().size(), 0);
+        QVERIFY(action(u"reader"_s));
+        QTRY_VERIFY(js(u"currentTab.reading"_s).toBool());
+        QVERIFY(action(u"reader"_s));
+        QTRY_VERIFY(!js(u"currentTab.reading"_s).toBool());
+        QVERIFY(action(u"split"_s));
+        QTRY_VERIFY(js(u"split.includes(currentId)"_s).toBool());
+        QVERIFY(action(u"split"_s));
+        QTRY_VERIFY(js(u"split.length === 0"_s).toBool());
+        QVERIFY(click(u"Menu"_s));
+        QTRY_VERIFY(js(u"menu.opened"_s).toBool());
+        QTest::keyClick(win, Qt::Key_Escape);
+        QTRY_VERIFY(!js(u"menu.visible"_s).toBool());
+        if (layout == u"top") {
+            QVERIFY(click(u"Hide the sidebar"_s));
+            QTRY_VERIFY(settings->flag(u"sidebarCollapsed"_s));
+            QVERIFY(click(u"Show the sidebar"_s));
+            QTRY_VERIFY(!settings->flag(u"sidebarCollapsed"_s));
+        }
+        QVERIFY(click(u"Settings"_s));
+        QTRY_COMPARE(js(u"currentTab.pageName"_s).toString(), u"settings"_s);
+        QVERIFY(click(u"Search or enter an address"_s));
+        QTRY_VERIFY(js(u"addressBar.editing"_s).toBool());
+        QTest::keyClick(win, Qt::Key_Escape);
+        QVERIFY(action(u"readLater"_s));
+        QTRY_COMPARE(js(u"currentTab.pageName"_s).toString(), u"reading"_s);
+
+        // A custom engine at the end of the list must still be clickable.
+        settings->set(u"customEngines"_s, QVariantList{QVariantMap{
+            {u"id"_s, u"local"_s}, {u"name"_s, u"Local search"_s},
+            {u"keyword"_s, u"local"_s}, {u"url"_s, server.url(u"news.test/three?q=%s"_s)}}});
+        QVERIFY(click(u"Search or enter an address"_s));
+        type(u"blue sky"_s);
+        QTest::qWait(350);
+        QVERIFY(click(u"searchEngine-local"_s));
+        QVERIFY(loaded(u"Three"_s));
+        QVERIFY(server.requests[u"news.test/three"_s].startsWith("GET /three?q=blue%20sky "));
+        settings->reset(u"customEngines"_s);
+
+        QTcpServer waiting; // accept a connection but never complete the load
+        QVERIFY(waiting.listen(QHostAddress::LocalHost));
+        js(u"go('http://127.0.0.1:%1/')"_s.arg(waiting.serverPort()));
+        QTRY_VERIFY(waiting.hasPendingConnections());
+        QVERIFY(click(u"Stop"_s));
+        QTRY_VERIFY(!js(u"currentTab.loading"_s).toBool());
+    }
+
     void omnibox()
     {
         app->part<Library>()->visit(QUrl(u"https://news.example/moonlight"_s), u"Moonlight"_s);
@@ -486,7 +592,10 @@ private Q_SLOTS:
         QVERIFY(loaded(u"Sign in"_s));
         QTRY_COMPARE(js(u"currentTab.logins.length"_s).toInt(), 1);
         QCOMPARE(page(u"document.getElementById('p').value"_s).toString(), QString()); // not before the user asks
-        js(u"currentTab.fillLogin('ann')"_s);
+        QVERIFY(click(u"Fill in a saved login"_s));
+        QTRY_VERIFY(js(u"menu.opened"_s).toBool());
+        QTest::keyClick(win, Qt::Key_Down);
+        QTest::keyClick(win, Qt::Key_Return);
         QTRY_COMPARE(page(u"document.getElementById('u').value + '/' + document.getElementById('p').value"_s).toString(), u"ann/s3cret"_s);
         go(u"cdn.test/signin"_s); // another site gets nothing
         QVERIFY(loaded(u"Sign in"_s));

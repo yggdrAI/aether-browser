@@ -10,6 +10,7 @@ import Aether.UI
 // Everything about the current site: protection, scripts, requests, access.
 APopup {
     id: panel
+    focus: true
     required property var win
     readonly property var tab: win.currentTab
     readonly property url url: tab && !tab.internal ? tab.url : ""

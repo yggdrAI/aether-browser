@@ -138,6 +138,26 @@ ApplicationWindow {
         zoomIn: "zoom-in", zoomOut: "zoom-out", zoomReset: "search", savePdf: "printer", bookmark: "bookmark", devTools: "code-xml", history: "history", bookmarks: "library", downloads: "download", shield: "shield", performance: "gauge", settings: "settings",
         palette: "command", split: "columns-2", nextPane: "square-split-horizontal", groupTab: "folder-plus", reader: "book-open-text", translate: "languages", assistant: "sparkles", media: "music", control: "cpu", pickElement: "eraser", newIdentity: "venetian-mask", sessions: "square-stack", readLater: "book-open", extensions: "puzzle", searchTabs: "layers", captureArea: "camera", capturePage: "image", lastTab: "arrow-right" })
     function labelOf(action) { return Shortcuts.list().find(c => c.action === action)?.label ?? action; }
+    // Look up the configured action once. A computed optional call in a
+    // delegate can silently skip the command on Qt Quick.
+    function runButton(action) {
+        const run = commands[action];
+        if (!Object.prototype.hasOwnProperty.call(commands, action) || typeof run !== "function") {
+            toast(qsTr("Choose another button in Layout settings"), "info");
+            return;
+        }
+        if (!currentTab?.view) {
+            if (action === "readLater") return openPage("reading");
+            if (action === "bookmark") return openPage("bookmarks");
+            if (["reader", "find", "zoomIn", "zoomOut", "zoomReset", "reload", "hardReload", "savePdf", "capturePage", "translate", "devTools"].includes(action))
+                return toast(qsTr("Open a web page first"), "info");
+        }
+        if (action === "devTools" && !Prefs.developerTools)
+            return toast(qsTr("Enable developer tools in Settings first"), "info");
+        if ((action === "back" && !currentTab?.canGoBack) || (action === "forward" && !currentTab?.canGoForward))
+            return toast(qsTr("No more pages in this direction"), "info");
+        run();
+    }
     function isOn(action) { return action === "reader" ? !!currentTab?.reading : action === "split" ? split.includes(currentId) : action === "assistant" ? assistantOpen : action === "media" || action === "control" ? dock === action : action === "readLater" ? (Library.readingRevision, !!currentTab && !currentTab.internal && Library.isInReading(currentTab.url)) : action === "extensions" ? currentTab?.pagePart === "extensions" : action === "settings" ? currentTab?.pageName === "settings" && currentTab.pagePart !== "extensions" : currentTab?.pageName === action; }
 
     // Through the view, which may still wait for an answer.
@@ -317,6 +337,12 @@ ApplicationWindow {
         width: parent.width - (win.onTop ? 0 : sideBox.width)
         y: win.stripHeight; height: Theme.bar + (win.onTop ? 0 : 6)
         readonly property bool tight: width < 760
+        // Only unused toolbar space should move or maximize the window.
+        Item {
+            anchors.fill: parent
+            DragHandler { target: null; onActiveChanged: if (active) win.startSystemMove() }
+            TapHandler { onDoubleTapped: win.toggleMaximized() }
+        }
         Row {
             id: left
             x: win.onTop || win.mirrored ? 8 : 4; anchors.verticalCenter: parent.verticalCenter; spacing: 6
@@ -360,9 +386,9 @@ ApplicationWindow {
                     required property string modelData
                     width: 34; height: 34
                     iconName: win.icons[modelData] ?? "command"
-                    tip: win.labelOf(modelData) + (Shortcuts.sequence(modelData) ? "  " + Shortcuts.sequence(modelData) : "")
+                    tip: !win.currentTab?.view && modelData === "readLater" ? qsTr("Reading list") : win.labelOf(modelData) + (Shortcuts.sequence(modelData) ? "  " + Shortcuts.sequence(modelData) : "")
                     active: win.isOn(modelData)
-                    onClicked: win.commands[modelData]?.()
+                    onClicked: win.runButton(modelData)
                 }
             }
             IconButton { // only while something is on its way
@@ -376,9 +402,6 @@ ApplicationWindow {
             Item { visible: controls.active; width: 6; height: 1 }
             Loader { id: controls; active: win.ownFrame && win.stripHeight === 0; visible: active; anchors.verticalCenter: parent.verticalCenter; sourceComponent: WindowControls { win: win } }
         }
-        DragHandler { target: null; onActiveChanged: if (active) win.startSystemMove() }
-        TapHandler { onDoubleTapped: win.toggleMaximized() }
-        z: -1
     }
     Loader {
         id: marks

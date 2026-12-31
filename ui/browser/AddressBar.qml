@@ -98,7 +98,13 @@ Rectangle {
         tip: bar.secure ? qsTr("Encrypted connection. Site settings") : qsTr("Not encrypted. Site settings")
         onClicked: bar.win.toggleSitePanel()
     }
-    AIcon { visible: !lock.visible; name: "search"; size: 15; x: 12; anchors.verticalCenter: parent.verticalCenter; color: Theme.textFaint }
+    IconButton {
+        visible: !lock.visible
+        x: 4; anchors.verticalCenter: parent.verticalCenter
+        width: 28; height: 28; iconSize: 15
+        iconName: "search"; tip: qsTr("Search or enter an address")
+        onClicked: bar.edit()
+    }
 
     TextField {
         id: input
@@ -161,6 +167,7 @@ Rectangle {
         }
         IconButton { id: keyButton; visible: (bar.tab?.logins.length ?? 0) > 0; width: 28; height: 28; iconSize: 15; iconName: "key-round"; active: true; tip: qsTr("Fill in a saved login"); onClicked: bar.win.showLogins(keyButton) }
         IconButton {
+            objectName: "addressBookmark"
             readonly property bool saved: Library.bookmarksRevision, bar.web && Library.isBookmarked(bar.tab.url, bar.win.tabs.workspace)
             width: 28; height: 28; iconSize: 15
             visible: bar.web && !bar.win.onTop // there it has a place of its own
@@ -170,6 +177,7 @@ Rectangle {
         }
         AbstractButton {
             id: shieldButton
+            objectName: "addressShield"
             readonly property int blocked: Shield.revision, bar.web ? Shield.blockedOn(bar.tab.url, bar.tab.ephemeral) : 0
             visible: bar.web
             width: count.visible ? count.implicitWidth + 40 : 30; height: 28
@@ -228,23 +236,25 @@ Rectangle {
             }
             Rectangle { width: parent.width; height: 1; color: Theme.line; opacity: 0.8 }
             Item { // the same words, another engine
-                width: parent.width; height: 42
-                AText { id: lead; x: 12; height: parent.height + 4; text: qsTr("Search with"); font.pixelSize: Theme.small; color: Theme.textFaint }
-                Row {
-                    x: lead.width + 22; y: 9; spacing: 4; clip: true; width: parent.width - x; height: 28
+                width: parent.width; height: engines.implicitHeight + 16
+                AText { id: lead; x: 12; y: 9; height: 28; text: qsTr("Search with"); font.pixelSize: Theme.small; color: Theme.textFaint }
+                Flow {
+                    id: engines
+                    x: lead.width + 22; y: 9; spacing: 4; width: Math.max(1, parent.width - x)
                     Repeater {
                         model: Address.engines
                         AbstractButton {
                             id: engine
                             required property var modelData
                             readonly property bool own: modelData.name === Address.engineName
-                            width: word.implicitWidth + 20; height: 28; hoverEnabled: true
+                            objectName: "searchEngine-" + modelData.id
+                            width: Math.min(engines.width, word.implicitWidth + 20); height: 28; hoverEnabled: true
                             focusPolicy: Qt.NoFocus
                             Accessible.name: qsTr("Search with %1").arg(modelData.name)
                             onClicked: bar.searchWith(modelData.id)
                             HoverHandler { cursorShape: Qt.PointingHandCursor }
                             background: Rectangle { radius: 14; color: engine.hovered ? Theme.pressed : engine.own ? Theme.accentSoft : "transparent" }
-                            contentItem: Item { AText { id: word; anchors.centerIn: parent; text: engine.modelData.name; font.pixelSize: Theme.small; color: engine.own ? Theme.accentText : Theme.textMuted } }
+                            contentItem: Item { AText { id: word; anchors.centerIn: parent; width: Math.max(0, engine.width - 20); text: engine.modelData.name; font.pixelSize: Theme.small; color: engine.own ? Theme.accentText : Theme.textMuted } }
                             ATooltip { visible: engine.hovered; text: qsTr("Or type !%1 before the words").arg(engine.modelData.keyword) }
                         }
                     }
