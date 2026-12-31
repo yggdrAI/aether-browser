@@ -287,6 +287,7 @@ public class Browser extends Activity {
         updates.resume();
     }
     @Override protected void onPause(){
+        updates.pause();
         if(web!=null)web.onPause();
         super.onPause();
     }

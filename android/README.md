@@ -26,7 +26,7 @@ Without signing secrets, CI checks the APK build and skips publishing. Maintaine
 4. Push the Android sources, resources, license, ignore rules and `.github/workflows/android.yml` to `main`. Each push runs the tests, signs a new APK and uploads it to the rolling `android-current` prerelease. A manual workflow run on main also works. Keep the workflow run counter increasing. The version code is the run number plus one. If the workflow is recreated, raise the offset to exceed all published builds. The two highest numbered APKs are retained.
 5. To switch repositories, open **⋯ → App updates**, enter `OWNER/REPOSITORY` and select **Save and check**. GitHub-built APKs default to their build repository on fresh installs. Saving an empty field disables automatic checks.
 
-AETHER checks the public GitHub Releases API on launch or resume when six hours have passed since a successful check. Failed automatic checks retry on a later resume after 15 minutes. Checking contacts GitHub directly. The user approves the download. AETHER checks GitHub's SHA-256 digest, the package ID, the higher version code and the installed signing certificate before opening the Android installer. Android can ask to allow installations from AETHER and requires confirmation. There is no background service or silent installation.
+AETHER checks the public GitHub Releases API on launch or resume if due and every six hours while open. Failed checks retry after 15 minutes of elapsed time when the app is active. Checking contacts GitHub directly. The user approves the download. AETHER checks GitHub's SHA-256 digest, the package ID, the higher version code and the installed signing certificate before opening the Android installer. Android can ask to allow installations from AETHER and requires confirmation. There is no background service or silent installation.
 
 ## Build and test
 
@@ -35,7 +35,7 @@ On Linux, use JDK 21 on PATH, OpenSSL, librsvg (`rsvg-convert`), and an Android 
 ```sh
 android/build.sh
 # Optional preconfigured build for a specific repository
-GITHUB_REPOSITORY=OWNER/REPOSITORY VERSION_CODE=2 android/build.sh
+GITHUB_REPOSITORY=OWNER/REPOSITORY VERSION_CODE=4 android/build.sh
 ```
 
 The build runs Java assertion tests, packages the app, signs it and verifies the output in `dist/`. The first local build creates a key if none exists. Restore the original signing directory before building on another computer. CI requires a PKCS12 keystore path in `KEYSTORE` with its password in `STORE_PASSWORD`.

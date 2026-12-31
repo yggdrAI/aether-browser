@@ -42,19 +42,29 @@ jobs:
           trap 'rm -f "$KEYSTORE"' EXIT
           printf '%s' "$SIGNING_KEY" | base64 -d > "$KEYSTORE"
           android/build.sh
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "dist/AETHER-$VERSION_CODE.apk" |
+            grep -Fx "Signer #1 certificate SHA-256 digest: bf667f7b8f188f7ce4fc9c5b94d6ef6df6320cb316e629d10250ad557a63880d"
           echo "signed=true" >> "$GITHUB_OUTPUT"
       - name: Publish Android channel
         if: steps.build.outputs.signed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -eu
+          set -euo pipefail
           tag=android-current
           apk="dist/AETHER-$VERSION_CODE.apk"
+          title="AETHER for Android · Build $VERSION_CODE"
+          android/release-notes.sh > "$RUNNER_TEMP/notes.md"
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" "$apk" --clobber
+            # A late rerun must never advertise an older APK.
+            current=$(gh release view "$tag" --json assets --jq '[.assets[].name | select(test("^AETHER-[0-9]+[.]apk$")) | split("-")[1] | split(".")[0] | tonumber] | max // 0')
+            if (( current > VERSION_CODE )); then exit 0; fi
+            if (( current < VERSION_CODE )); then gh release upload "$tag" "$apk"; fi
+            gh release view "$tag" --json assets --jq '.assets[].digest' |
+              grep -Fx "sha256:$(sha256sum "$apk" | cut -d' ' -f1)"
+            gh release edit "$tag" --title "$title" --notes-file "$RUNNER_TEMP/notes.md"
           else
-            gh release create "$tag" "$apk" --target "$GITHUB_SHA" --prerelease --latest=false --title "AETHER for Android" --notes "Install the highest numbered APK. Android builds track main."
+            gh release create "$tag" "$apk" --target "$GITHUB_SHA" --prerelease --latest=false --title "$title" --notes-file "$RUNNER_TEMP/notes.md"
           fi
           # Retain two builds and never remove a newer asset on a rerun.
           gh release view "$tag" --json assets --jq '.assets[].name' |

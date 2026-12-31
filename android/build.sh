@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 tools="${ANDROID_HOME:?Set ANDROID_HOME}/build-tools/36.0.0"
 jar="$ANDROID_HOME/platforms/android-36/android.jar"
-code=${VERSION_CODE:-2}
+code=${VERSION_CODE:-4}
 repo=${GITHUB_REPOSITORY:-yggdrAI/aether-browser}
 [[ -z $repo || $repo =~ ^[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$ ]] || exit 2
 [[ $code =~ ^[1-9][0-9]{0,8}$ ]] || exit 2

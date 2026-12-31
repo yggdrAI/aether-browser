@@ -10,7 +10,9 @@ import android.provider.Settings;
 import android.widget.EditText;
 import java.io.*;
 import java.net.*;
-import java.nio.charset.StandardCharsets;
+import android.os.Handler;
+import android.os.Looper;
+import java.util.concurrent.TimeUnit;
 import java.security.MessageDigest;
 import java.util.*;
 import java.util.concurrent.Executors;
@@ -23,7 +25,12 @@ final class Updates {
     private final SharedPreferences prefs;
     private final PackageInfo installed;
     private String repo;
-    private boolean busy, pending;
+    private boolean busy, pending, active;
+    private final Handler timer=new Handler(Looper.getMainLooper());
+    private final Runnable automatic=()->check(false);
+    private Runnable deferred;
+    private static final long INTERVAL=TimeUnit.HOURS.toMillis(6);
+    private static final long RETRY=TimeUnit.MINUTES.toMillis(15);
     private static final int LIMIT=32*1024*1024;
 
     Updates(Browser app) {
@@ -49,16 +56,33 @@ final class Updates {
                 if(!value.isEmpty()&&!Queries.repository(value)){app.toast("Use owner/repository");return;}
                 repo=value;
                 prefs.edit().putString("repo",repo).apply();
+                timer.removeCallbacks(automatic);
                 if(repo.isEmpty())app.toast("Updates disabled");
                 else check(true);
             }).show();
     }
+    void pause(){
+        active=false;
+        timer.removeCallbacks(automatic);
+    }
     void resume(){
-        if(pending){
+        active=true;
+        if(deferred!=null){
+            Runnable result=deferred;
+            deferred=null;
+            result.run();
+        } else if(pending){
             pending=false;
             if(app.getPackageManager().canRequestPackageInstalls())install();
             else app.toast("Installation permission was not granted");
-        } else if(!repo.isEmpty() && System.currentTimeMillis()-prefs.getLong("check",0)>21600000L)check(false);
+        }
+        schedule();
+    }
+    private void schedule(){
+        timer.removeCallbacks(automatic);
+        if(!active || busy || !Queries.repository(repo))return;
+        long delay=prefs.getLong("nextCheck",0)-System.currentTimeMillis();
+        timer.postDelayed(automatic,delay>INTERVAL?0:Math.max(0,delay));
     }
     private static void copy(InputStream in,OutputStream out,int limit)throws IOException{
         byte[] b=new byte[16384];
@@ -80,13 +104,20 @@ final class Updates {
     }
     private void finish(String source,Runnable action){
         app.runOnUiThread(()->{
-            busy=false;
-            if(!app.isDestroyed()&&!app.isFinishing()&&source.equals(repo))action.run();
+            if(app.isDestroyed()||app.isFinishing())return;
+            Runnable result=()->{
+                busy=false;
+                if(source.equals(repo))action.run();
+                schedule();
+            };
+            if(active)result.run();
+            else deferred=result;
         });
     }
     private void check(boolean manual){
         if(busy){if(manual)app.toast("Update already in progress");return;}
         if(!Queries.repository(repo))return;
+        timer.removeCallbacks(automatic);
         busy=true;
         String source=repo;
         if(manual)app.toast("Checking GitHub…");
@@ -109,7 +140,7 @@ final class Updates {
                 int code=highest;
                 String digest=hash;
                 finish(source,()->{
-                    prefs.edit().putLong("check",System.currentTimeMillis()).apply();
+                    prefs.edit().putLong("nextCheck",System.currentTimeMillis()+INTERVAL).apply();
                     if(code<=installed.getLongVersionCode()){
                         if(manual)app.toast("AETHER is up to date");
                         return;
@@ -122,7 +153,7 @@ final class Updates {
             }catch(Exception e){
                 finish(source,()->{
                     if(manual)app.toast("Check connection, repository and android-current release");
-                    else prefs.edit().putLong("check",System.currentTimeMillis()-20700000L).apply();
+                    prefs.edit().putLong("nextCheck",System.currentTimeMillis()+RETRY).apply();
                 });
             }
         });
